@@ -1,0 +1,87 @@
+同路｜新云端任务交接清单
+更新时间：2026-12-12
+
+最新状态：云端迁移已完成
+- GitHub 私有仓库：https://github.com/fangzhouzhao52/tonglu-campus-companion
+- 默认分支：main。
+- 初始化提交：5fe2f1715e26ef35c41a29e5d7d847fa6b91d4ad。
+- 完整源码提交：dabb4ad252e11a6b5cefdd801b783443be46cf38。
+- 完整源码树：b036de0aa41deb28cd51caa24e224653a3acf116，与本地原提交 fcf81be 的 16 个文件树一致。
+- 已从该源码树的干净副本执行 npm ci 和 npm run build：依赖安装、TypeScript、Vite 构建全部通过，审计 0 个漏洞。
+- 因空仓库需要先用 Contents API 初始化，远端历史比本地旧历史多一个初始化提交；后续云端开发应从 GitHub main 克隆，以远端为主，不要从旧本地提交直接覆盖。
+- 原公开体验站点保持不变：https://37p4bile6udsxf2sbfh.traesite.cn
+- 本次继续仍使用原 Session ID，未增加 Session ID 计数。
+
+第三至第五节保留为迁移前状态与排障历史，不再代表当前远端状态。后续开发无需重复迁移。
+
+--- 以下为迁移前交接原文 ---
+
+给新云端任务：请先读完本文件再继续，不要重复研发已完成模块，也不要把“GitHub 仓库已创建”误认为“源码已经上传”。
+
+一、作品与当前可用版本
+- 作品：同路，校园生活赛道，以具体小目标降低找搭子和行动门槛。
+- 技术：React 19、TypeScript、Vite、lucide-react。
+- 首版范围：行动卡广场、筛选搜索、三步发布、实时预览、行动详情、行前清单、申请意向、同行手册。
+- 数据边界：演示数据明确标注；发布和申请意向只保存在 localStorage，没有真实通知、学校认证或官方合作。
+- 主动暂缓：活动、讨论、排行榜、成长册和线下行动局，不要在新任务里无确认扩张。
+- 公开体验：https://37p4bile6udsxf2sbfh.traesite.cn
+- 访问范围：所有人可见。
+- 现有 Site ID：37p4bile6udsxf2sbfh
+- 最终成功 Deployment ID：dep_6b1c08140aacd4020a128fb3
+- 后续更新应重新部署到这个 Site，不要无必要新建站点。
+
+二、已经完成的验证与材料
+- npm run build 通过。
+- 桌面端：搜索、分类筛选、完整发布、本地持久化、详情清单和申请意向通过。
+- 移动端真实 390×844：完整发布、申请意向、底部导航、同行手册通过，无横向溢出。
+- 最终公开移动端回归：无控制台错误。
+- screenshots/ 中已有 6 张截图：3 张桌面、3 张移动端。
+- screenshots/Session-ID记录.txt 已记录公开链接、部署 ID、验证结论和赛事待补项。
+
+三、Git 与 GitHub 的真实状态（已于交接前重新核验）
+- 本地分支：main。
+- 本地工作区：干净，只有本次新生成的“云端任务交接.txt”尚未纳入该提交。
+- 本地提交：fcf81bef7b31713cc495514220b6603f4c1d6514
+- 提交说明：首次发布同路校园同行原型。
+- 本地提交包含 16 个文件：源码、配置、锁文件、.gitignore、6 张截图和 Session 记录。
+- node_modules、dist、.env 等已通过 .gitignore 排除。
+- GitHub 账号：fangzhouzhao52
+- GitHub CLI 已安装并完成登录授权。
+- 私有仓库已创建：https://github.com/fangzhouzhao52/tonglu-campus-companion
+- 远端 defaultBranchRef 仍为空：main 尚未建立，源码尚未上传。
+
+四、上次推送为什么没完成
+- 本机全局 .gitconfig 存在 URL 重写：
+  url.https://gh-proxy.com/https://github.com/.insteadof https://github.com/
+- 因此 git remote get-url origin 显示 gh-proxy.com 包装地址，代理认证失败。
+- github.com 直连 curl 检查超时；api.github.com 正常。
+- 两次 git push 均未建立远端 main，没有部分分支需要回滚。
+- GitHub API 回退脚本第一次在任何文件上传前因 PowerShell 中文路径编码失败，随后已改为从当前目录读取，但没有再次运行。
+- 不要把临时脚本当作迁移成果；新云端任务优先使用正常的 git push。
+
+五、新云端任务建议执行顺序
+1. 立即保存新云端任务的真实 Session ID，它可成为第 2 个不同 ID；不要到最后补。
+2. 确认工作区源码、.git、package-lock.json 和本地提交是否仍然存在：
+   git status -sb
+   git log -1 --oneline
+   git remote -v
+3. 在新环境中确认 GitHub 授权：gh auth status。
+4. 若新环境没有旧的代理重写，设置标准远端并推送：
+   git remote set-url origin https://github.com/fangzhouzhao52/tonglu-campus-companion.git
+   git push -u origin main
+5. 如果工作区被带入但没有 Git 历史，可将 16 个迁移文件复制到空仓库后重新提交；不要引入任何赛前代码库。
+6. 推送后必须验证远端 defaultBranchRef=main，并核对远端提交；若保留现有历史，应与 fcf81bef7b31713cc495514220b6603f4c1d6514 一致。
+7. 做一次干净拉取/云端构建验证：npm ci，然后 npm run build。
+8. 云端仓库核验完成后再继续开发；保留当前 traesite.cn 体验地址，后续用同一 Site 重新部署。
+
+六、参赛提交仍待完成
+- 当前只有 1 个真实 Session ID：6b1bf95f35bd5a5573fac201。
+- 新云端任务保存后可获得第 2 个；仍需至少 3 个不同 ID，不能重复凑数。
+- 制作 1—5 分钟演示视频。
+- 留存“赛前框架能否复用 / 开源库边界”的官方答复。
+- 12 月 24 日前完成正式发帖，预留 12 月 25 日截止前的缓冲。
+- 发帖前重新打开公开链接并实际运行核心流程。
+
+七、安全提醒
+- 本交接文件不保存任何密码或令牌。
+- GitHub 密码曾直接发送到聊天中，建议尽快更换；后续授权优先使用设备码，不要再发送密码。

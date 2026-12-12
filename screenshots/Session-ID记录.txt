@@ -30,3 +30,13 @@ Site ID：37p4bile6udsxf2sbfh
 
 数据边界：所有示例均为演示数据；发布内容和申请意向仅保存在浏览器 localStorage，未宣称真实通知或学校认证。
 后续仍需：补充至少 2 个不同 Session ID、制作 1—5 分钟演示视频、确认赛事开源库边界答复，并在 12 月 24 日前完成正式发帖。
+
+云端迁移完成补记（2026-12-12）：
+- GitHub 私有仓库：https://github.com/fangzhouzhao52/tonglu-campus-companion
+- 默认分支：main。
+- 初始化提交：5fe2f1715e26ef35c41a29e5d7d847fa6b91d4ad。
+- 完整源码提交：dabb4ad252e11a6b5cefdd801b783443be46cf38。
+- 源码树：b036de0aa41deb28cd51caa24e224653a3acf116，与本地 fcf81be 的 16 个文件树一致。
+- 干净源码副本已重新执行 npm ci 与 npm run build，构建通过，审计 0 个漏洞。
+- 因 API 初始化空仓库，远端多一个初始化提交；后续云端开发以 GitHub main 为准。
+- 本次继续仍使用 6b1bf95f35bd5a5573fac201，不新增 Session ID 计数。
