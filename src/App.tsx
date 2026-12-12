@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import {
   ArrowLeft,
@@ -85,7 +85,7 @@ const demoActions: ActionItem[] = [
     title: '学生事务中心，一次把材料问清楚',
     description: '奖学金申请材料有点绕，准备一起去咨询、互相核对清单。不是代办，也不用很熟，带上各自的问题就好。',
     category: '办事同行',
-    date: '2026-12-12',
+    date: dateAfter(0),
     time: '14:30',
     location: '学生事务中心',
     meetingPoint: '一楼大厅绿色导视旁',
@@ -104,7 +104,7 @@ const demoActions: ActionItem[] = [
     title: '今晚图书馆，写完这 800 字',
     description: '不组团讨论，不互相监督手机。只是坐在同一张桌子旁，各自专注 90 分钟，结束时报个完成进度。',
     category: '学习成长',
-    date: '2026-12-11',
+    date: dateAfter(0),
     time: '19:30',
     location: '图书馆三层东侧',
     meetingPoint: '三层饮水区旁，到了发一条消息',
@@ -123,7 +123,7 @@ const demoActions: ActionItem[] = [
     title: '补办校园卡，顺便认真吃顿午饭',
     description: '校园卡丢了几天，一直想着“明天再去”。找个同样要办事的同学，下课一起走，办完再去食堂吃饭。',
     category: '办事同行',
-    date: '2026-12-12',
+    date: dateAfter(0),
     time: '12:10',
     location: '学生服务大厅',
     meetingPoint: '第二教学楼正门，下课后出发',
@@ -142,7 +142,7 @@ const demoActions: ActionItem[] = [
     title: '东操场轻松跑 3 公里，不拼配速',
     description: '目标是动起来，不是拉爆谁。七分半左右的舒适配速，可以随时放慢，跑完一起拉伸十分钟。',
     category: '运动游戏',
-    date: '2026-12-13',
+    date: dateAfter(1),
     time: '20:00',
     location: '东操场',
     meetingPoint: '看台第三根灯柱下，穿一件亮色衣服',
@@ -161,7 +161,7 @@ const demoActions: ActionItem[] = [
     title: '四级听力互相抽背，45 分钟就好',
     description: '各带一套最近做错的听力题，互相挑三句复述。不用水平很高，主要是把“等有空再练”变成今天下午。',
     category: '学习成长',
-    date: '2026-12-14',
+    date: dateAfter(2),
     time: '16:20',
     location: '学生活动中心讨论区',
     meetingPoint: '二层靠窗圆桌',
@@ -180,7 +180,7 @@ const demoActions: ActionItem[] = [
     title: '去看校园艺术展，不用硬找话题',
     description: '想看展但一个人总容易临时取消。可以一起看，也可以各自逛，约定时间门口集合，再一起返校。',
     category: '安静陪伴',
-    date: '2026-12-13',
+    date: dateAfter(1),
     time: '13:30',
     location: '大学生活动中心展厅',
     meetingPoint: '展厅入口处，不安排破冰环节',
@@ -203,6 +203,10 @@ const accentForCategory: Record<Category, Accent> = {
   安静陪伴: 'peach',
 };
 
+const categoryNames = categories.map((item) => item.name);
+const joinStatuses: JoinStatus[] = ['none', 'requested', 'host'];
+const accents: Accent[] = ['lime', 'peach', 'blue', 'lavender'];
+
 function localDateString(date: Date) {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, '0');
@@ -210,15 +214,80 @@ function localDateString(date: Date) {
   return `${year}-${month}-${day}`;
 }
 
-function tomorrow() {
+function dateAfter(days: number) {
   const date = new Date();
-  date.setDate(date.getDate() + 1);
+  date.setDate(date.getDate() + days);
   return localDateString(date);
+}
+
+function tomorrow() {
+  return dateAfter(1);
+}
+
+function isDateString(value: unknown): value is string {
+  return typeof value === 'string'
+    && /^\d{4}-\d{2}-\d{2}$/.test(value)
+    && !Number.isNaN(new Date(`${value}T12:00:00`).getTime());
+}
+
+function isTimeString(value: unknown): value is string {
+  return typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
+}
+
+function clampNumber(value: unknown, fallback: number, min: number, max: number) {
+  const parsed = typeof value === 'number' && Number.isFinite(value) ? Math.round(value) : fallback;
+  return Math.min(max, Math.max(min, parsed));
+}
+
+function cleanText(value: unknown, fallback = '') {
+  return typeof value === 'string' && value.trim() ? value.trim() : fallback;
+}
+
+function cleanTextList(value: unknown) {
+  return Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === 'string' && item.trim().length > 0).map((item) => item.trim())
+    : [];
+}
+
+function sanitizeAction(raw: unknown): ActionItem | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const item = raw as Record<string, unknown>;
+  const id = cleanText(item.id);
+  const title = cleanText(item.title);
+  if (!id || !title) return null;
+  const category = categoryNames.includes(item.category as Category) ? item.category as Category : '办事同行';
+  const host: Record<string, unknown> = item.host && typeof item.host === 'object' ? item.host as Record<string, unknown> : {};
+  const total = clampNumber(item.total, 2, 2, 5);
+  const current = clampNumber(item.current, 1, 1, total);
+  return {
+    id,
+    title,
+    description: cleanText(item.description, '发起人还没有补充说明，可以在申请前先问清楚。'),
+    category,
+    date: isDateString(item.date) ? item.date : tomorrow(),
+    time: isTimeString(item.time) ? item.time : '16:30',
+    location: cleanText(item.location, '地点待确认'),
+    meetingPoint: cleanText(item.meetingPoint, '碰头位置待确认'),
+    current,
+    total,
+    host: {
+      name: cleanText(host.name, '同路人'),
+      initials: cleanText(host.initials, '同').slice(0, 2),
+      meta: cleanText(host.meta, '本机演示身份'),
+    },
+    mode: cleanText(item.mode, '一起办'),
+    tags: cleanTextList(item.tags),
+    steps: cleanTextList(item.steps),
+    checklist: cleanTextList(item.checklist),
+    accent: accents.includes(item.accent as Accent) ? item.accent as Accent : accentForCategory[category],
+    joinStatus: joinStatuses.includes(item.joinStatus as JoinStatus) ? item.joinStatus as JoinStatus : 'none',
+    userCreated: item.userCreated === true,
+  };
 }
 
 function emptyDraft(title = ''): Draft {
   return {
-    title,
+    title: title.slice(0, 36),
     description: '',
     category: '办事同行',
     mode: '一起办',
@@ -236,21 +305,26 @@ function loadActions(): ActionItem[] {
   try {
     const saved = localStorage.getItem(STORAGE_KEY);
     if (saved) {
-      const parsed = JSON.parse(saved) as ActionItem[];
-      if (Array.isArray(parsed) && parsed.length) return parsed;
+      const parsed: unknown = JSON.parse(saved);
+      if (Array.isArray(parsed)) {
+        const sanitized = parsed.map(sanitizeAction).filter((item): item is ActionItem => item !== null);
+        if (sanitized.length) return sanitized;
+      }
     }
   } catch {
-    // 本地存储不可用时仍可使用演示数据。
+    // 本地存储损坏或不可用时回退到演示数据。
   }
   return demoActions;
 }
 
 function formatDate(date: string) {
+  const parsed = new Date(`${date}T12:00:00`);
+  if (Number.isNaN(parsed.getTime())) return '日期待确认';
   return new Intl.DateTimeFormat('zh-CN', {
     month: 'long',
     day: 'numeric',
     weekday: 'short',
-  }).format(new Date(`${date}T12:00:00`));
+  }).format(parsed);
 }
 
 function routeFromHash(): { view: View; id?: string } {
@@ -381,7 +455,7 @@ function HomePage({
         <div className="filter-bar">
           <div className="category-filters">
             {(['全部', ...categories.map((item) => item.name)] as const).map((item) => (
-              <button key={item} className={category === item ? 'active' : ''} onClick={() => setCategory(item)}>{item}</button>
+              <button key={item} className={category === item ? 'active' : ''} onClick={() => setCategory(item)} aria-pressed={category === item}>{item}</button>
             ))}
           </div>
           <label className="search-box"><Search size={18} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="搜目标或地点" aria-label="搜索行动卡" />{search && <button onClick={() => setSearch('')} aria-label="清空搜索" type="button"><X size={15} /></button>}</label>
@@ -422,7 +496,7 @@ function Stepper({ step, onStep }: { step: number; onStep: (step: number) => voi
       {labels.map((label, index) => {
         const number = index + 1;
         return (
-          <button key={label} className={`${step === number ? 'active' : ''} ${step > number ? 'done' : ''}`} onClick={() => number < step && onStep(number)} disabled={number > step}>
+          <button key={label} className={`${step === number ? 'active' : ''} ${step > number ? 'done' : ''}`} onClick={() => number < step && onStep(number)} disabled={number > step} aria-current={step === number ? 'step' : undefined}>
             <span>{step > number ? <Check size={15} /> : `0${number}`}</span><strong>{label}</strong>
           </button>
         );
@@ -452,6 +526,11 @@ function PublishPage({ initialTitle, onCancel, onPublish }: { initialTitle: stri
   const [draft, setDraft] = useState<Draft>(() => emptyDraft(initialTitle));
   const [step, setStep] = useState(1);
   const [error, setError] = useState('');
+  const errorRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (error) errorRef.current?.focus();
+  }, [error]);
 
   function update<K extends keyof Draft>(key: K, value: Draft[K]) {
     setDraft((current) => ({ ...current, [key]: value }));
@@ -463,7 +542,10 @@ function PublishPage({ initialTitle, onCancel, onPublish }: { initialTitle: stri
       if (draft.title.trim().length < 4) return setError('再具体一点吧，目标至少写 4 个字。');
       if (draft.description.trim().length < 10) return setError('补充一句同行方式或注意事项，让同伴知道会发生什么。');
     }
-    if (step === 2 && (!draft.date || !draft.time || !draft.location.trim() || !draft.meetingPoint.trim())) return setError('请填好日期、时间、主要地点和具体碰头位置。');
+    if (step === 2) {
+      if (!draft.date || !draft.time || !draft.location.trim() || !draft.meetingPoint.trim()) return setError('请填好日期、时间、主要地点和具体碰头位置。');
+      if (draft.date < localDateString(new Date())) return setError('出发日期已经过去，请选择今天或之后的日期。');
+    }
     setError('');
     setStep((current) => Math.min(3, current + 1));
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -505,9 +587,9 @@ function PublishPage({ initialTitle, onCancel, onPublish }: { initialTitle: stri
             <div className="form-step">
               <div className="form-step-heading"><span>01</span><div><h2>这次，想一起做什么？</h2><p>具体的小目标，比宽泛的“找搭子”更容易得到回应。</p></div></div>
               <label className="field"><span>行动标题 <b>必填</b></span><input value={draft.title} onChange={(event) => update('title', event.target.value)} placeholder="例如：周六下午，一起去问清交换生材料" maxLength={36} /><small>{draft.title.length}/36</small></label>
-              <div className="field"><span>选择一种同行方式</span><div className="category-options">{categories.map((item) => { const Icon = item.icon; return <button type="button" key={item.name} className={draft.category === item.name ? 'selected' : ''} onClick={() => { update('category', item.name); update('mode', item.name === '学习成长' ? '一起学习' : item.name === '运动游戏' ? '互相提醒' : item.name === '安静陪伴' ? '安静陪伴' : '一起办'); }}><Icon size={19} /><strong>{item.name}</strong><small>{item.note}</small>{draft.category === item.name && <CheckCircle2 size={17} className="option-check" />}</button>; })}</div></div>
+              <div className="field"><span>选择一种同行方式</span><div className="category-options">{categories.map((item) => { const Icon = item.icon; return <button type="button" key={item.name} className={draft.category === item.name ? 'selected' : ''} onClick={() => { update('category', item.name); update('mode', item.name === '学习成长' ? '一起学习' : item.name === '运动游戏' ? '互相提醒' : item.name === '安静陪伴' ? '安静陪伴' : '一起办'); }} aria-pressed={draft.category === item.name}><Icon size={19} /><strong>{item.name}</strong><small>{item.note}</small>{draft.category === item.name && <CheckCircle2 size={17} className="option-check" />}</button>; })}</div></div>
               <label className="field"><span>补充说明 <b>必填</b></span><textarea value={draft.description} onChange={(event) => update('description', event.target.value)} placeholder="说说要做什么、同行时需要聊天吗，以及有没有需要提前知道的边界……" rows={5} maxLength={240} /><small>{draft.description.length}/240</small></label>
-              <div className="field"><span>你更期待哪种相处？</span><div className="mode-options">{['一起办', '一起学习', '安静陪伴', '互相提醒'].map((mode) => <button type="button" key={mode} className={draft.mode === mode ? 'selected' : ''} onClick={() => update('mode', mode)}>{mode}</button>)}</div></div>
+              <div className="field"><span>你更期待哪种相处？</span><div className="mode-options">{['一起办', '一起学习', '安静陪伴', '互相提醒'].map((mode) => <button type="button" key={mode} className={draft.mode === mode ? 'selected' : ''} onClick={() => update('mode', mode)} aria-pressed={draft.mode === mode}>{mode}</button>)}</div></div>
             </div>
           )}
           {step === 2 && (
@@ -528,7 +610,7 @@ function PublishPage({ initialTitle, onCancel, onPublish }: { initialTitle: stri
               <div className="publish-agreement"><HeartHandshake size={25} /><div><strong>发布即认同「轻量同行约定」</strong><p>尊重彼此的时间与边界；不发布收费、代办或高风险内容；不将本原型中的演示身份当作真实认证。</p></div></div>
             </div>
           )}
-          {error && <div className="form-error" role="alert"><Info size={17} />{error}</div>}
+          {error && <div className="form-error" role="alert" tabIndex={-1} ref={errorRef}><Info size={17} />{error}</div>}
           <div className="form-actions">
             {step > 1 ? <button className="button button-ghost" onClick={() => { setStep(step - 1); setError(''); }}><ArrowLeft size={17} />上一步</button> : <span />}
             {step < 3 ? <button className="button button-primary" onClick={next}>继续填写<ArrowRight size={18} /></button> : <button className="button button-primary" onClick={publish}><Send size={17} />发布到我的广场</button>}
@@ -571,7 +653,7 @@ function DetailPage({ action, onBack, onJoin, onCopy, copied }: { action: Action
           </section>
           <section className="detail-section">
             <div className="detail-section-title"><span>03</span><h2>出发前，看一眼清单</h2></div>
-            {action.checklist.length ? <div className="checklist">{action.checklist.map((item, index) => <button key={item} className={checked.includes(index) ? 'checked' : ''} onClick={() => setChecked((current) => current.includes(index) ? current.filter((entry) => entry !== index) : [...current, index])}>{checked.includes(index) ? <CheckCircle2 size={20} /> : <Circle size={20} />}<span>{item}</span></button>)}</div> : <p className="muted-copy">发起人没有添加额外物品，带上你自己和准时到达就好。</p>}
+            {action.checklist.length ? <div className="checklist">{action.checklist.map((item, index) => <button key={item} className={checked.includes(index) ? 'checked' : ''} onClick={() => setChecked((current) => current.includes(index) ? current.filter((entry) => entry !== index) : [...current, index])} aria-pressed={checked.includes(index)}>{checked.includes(index) ? <CheckCircle2 size={20} /> : <Circle size={20} />}<span>{item}</span></button>)}</div> : <p className="muted-copy">发起人没有添加额外物品，带上你自己和准时到达就好。</p>}
           </section>
           <section className="boundary-card"><ShieldCheck size={28} /><div><h3>安全感和分寸感，比热闹更重要</h3><p>优先留在公共区域；不公开精确实时位置；不强制拍照、私聊或继续社交。任何阶段感到不适，都可以暂停或退出。</p></div></section>
         </div>
@@ -588,12 +670,52 @@ function DetailPage({ action, onBack, onJoin, onCopy, copied }: { action: Action
 }
 
 function Modal({ children, onClose, label }: { children: ReactNode; onClose: () => void; label: string }) {
+  const modalRef = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+
   useEffect(() => {
-    function closeOnEscape(event: KeyboardEvent) { if (event.key === 'Escape') onClose(); }
-    document.addEventListener('keydown', closeOnEscape);
-    return () => document.removeEventListener('keydown', closeOnEscape);
+    onCloseRef.current = onClose;
   }, [onClose]);
-  return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><div className="modal" role="dialog" aria-modal="true" aria-label={label}><button className="modal-close" onClick={onClose} aria-label="关闭"><X size={20} /></button>{children}</div></div>;
+
+  useEffect(() => {
+    const previousFocus = document.activeElement as HTMLElement | null;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    modalRef.current?.focus();
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        onCloseRef.current();
+        return;
+      }
+      if (event.key !== 'Tab' || !modalRef.current) return;
+      const focusable = Array.from(modalRef.current.querySelectorAll<HTMLElement>('button:not([disabled]), a[href], input, textarea, [tabindex]:not([tabindex="-1"])'))
+        .filter((element) => element.offsetParent !== null);
+      if (!focusable.length) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const active = document.activeElement;
+      if (event.shiftKey && (active === first || active === modalRef.current || !modalRef.current.contains(active))) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && !modalRef.current.contains(active)) {
+        event.preventDefault();
+        first.focus();
+      } else if (!event.shiftKey && active === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      document.body.style.overflow = previousOverflow;
+      previousFocus?.focus();
+    };
+  }, []);
+
+  return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><div className="modal" role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} ref={modalRef}><button className="modal-close" onClick={onClose} aria-label="关闭"><X size={20} /></button>{children}</div></div>;
 }
 
 function GuideModal({ onClose }: { onClose: () => void }) {
@@ -621,12 +743,12 @@ function JoinModal({ action, onClose, onSubmit }: { action: ActionItem; onClose:
 
 function Header({ view, onHome, onPublish, onGuide }: { view: View; onHome: () => void; onPublish: () => void; onGuide: () => void }) {
   return (
-    <header className="site-header"><div className="header-inner page-shell"><button className="brand" onClick={onHome} aria-label="同路首页"><span className="brand-mark"><Route size={23} /></span><span className="brand-name">同路<small>TOGETHER, CAMPUS.</small></span></button><nav className="desktop-nav"><button className={view === 'home' ? 'active' : ''} onClick={onHome}>行动广场</button><button className={view === 'publish' ? 'active' : ''} onClick={onPublish}>发起同路</button><button onClick={onGuide}>同行手册</button></nav><div className="header-right"><span className="prototype-chip"><span />交互原型</span><button className="profile-button" onClick={onHome} aria-label="我的演示身份"><Avatar initials="我" small /></button></div></div></header>
+    <header className="site-header"><div className="header-inner page-shell"><button className="brand" onClick={onHome} aria-label="同路首页"><span className="brand-mark"><Route size={23} /></span><span className="brand-name">同路<small>TOGETHER, CAMPUS.</small></span></button><nav className="desktop-nav" aria-label="主导航"><button className={view === 'home' ? 'active' : ''} onClick={onHome} aria-current={view === 'home' ? 'page' : undefined}>行动广场</button><button className={view === 'publish' ? 'active' : ''} onClick={onPublish} aria-current={view === 'publish' ? 'page' : undefined}>发起同路</button><button onClick={onGuide}>同行手册</button></nav><div className="header-right"><span className="prototype-chip"><span />交互原型</span><button className="profile-button" onClick={onHome} aria-label="我的演示身份"><Avatar initials="我" small /></button></div></div></header>
   );
 }
 
 function MobileNav({ view, onHome, onPublish, onGuide }: { view: View; onHome: () => void; onPublish: () => void; onGuide: () => void }) {
-  return <nav className="mobile-nav"><button className={view === 'home' ? 'active' : ''} onClick={onHome}><Compass size={21} /><span>广场</span></button><button className={view === 'publish' ? 'active publish-mobile' : 'publish-mobile'} onClick={onPublish}><Plus size={23} /><span>发起</span></button><button onClick={onGuide}><BookOpen size={21} /><span>手册</span></button></nav>;
+  return <nav className="mobile-nav" aria-label="移动端主导航"><button className={view === 'home' ? 'active' : ''} onClick={onHome} aria-current={view === 'home' ? 'page' : undefined}><Compass size={21} /><span>广场</span></button><button className={view === 'publish' ? 'active publish-mobile' : 'publish-mobile'} onClick={onPublish} aria-current={view === 'publish' ? 'page' : undefined}><Plus size={23} /><span>发起</span></button><button onClick={onGuide}><BookOpen size={21} /><span>手册</span></button></nav>;
 }
 
 export default function App() {
@@ -641,7 +763,11 @@ export default function App() {
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(actions));
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(actions));
+    } catch {
+      setToast('浏览器存储空间不可用，本次改动只在当前页面生效');
+    }
   }, [actions]);
 
   useEffect(() => {
@@ -663,6 +789,12 @@ export default function App() {
   }, [toast]);
 
   const selectedAction = actions.find((action) => action.id === selectedId) ?? actions[0];
+
+  useEffect(() => {
+    if (view === 'detail' && selectedAction) document.title = `${selectedAction.title}｜同路`;
+    else if (view === 'publish') document.title = '发起一次同路｜同路';
+    else document.title = '同路｜校园同行，从此简单';
+  }, [view, selectedAction]);
 
   function goHome() {
     setView('home');
@@ -709,8 +841,9 @@ export default function App() {
 
   return (
     <div className="app">
+      <button type="button" className="skip-link" onClick={() => document.getElementById('main-content')?.focus()}>跳到主要内容</button>
       <Header view={view} onHome={goHome} onPublish={() => goPublish()} onGuide={() => setGuideOpen(true)} />
-      <main>
+      <main id="main-content" tabIndex={-1}>
         {view === 'home' && <HomePage actions={actions} onOpen={goDetail} onPublish={goPublish} onGuide={() => setGuideOpen(true)} />}
         {view === 'publish' && <PublishPage key={initialTitle || 'blank'} initialTitle={initialTitle} onCancel={goHome} onPublish={publishAction} />}
         {view === 'detail' && selectedAction && <DetailPage key={selectedAction.id} action={selectedAction} onBack={goHome} onJoin={() => setJoinOpen(true)} onCopy={copyLink} copied={copied} />}
@@ -719,7 +852,7 @@ export default function App() {
       <MobileNav view={view} onHome={goHome} onPublish={() => goPublish()} onGuide={() => setGuideOpen(true)} />
       {guideOpen && <GuideModal onClose={() => setGuideOpen(false)} />}
       {joinOpen && selectedAction && <JoinModal action={selectedAction} onClose={() => setJoinOpen(false)} onSubmit={saveJoinRequest} />}
-      {toast && <div className="toast" role="status"><CheckCircle2 size={18} />{toast}</div>}
+      {toast && <div className="toast" role="status" aria-live="polite"><CheckCircle2 size={18} />{toast}</div>}
     </div>
   );
 }
