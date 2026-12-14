@@ -425,6 +425,26 @@ test('同 id 重复 POST 视为更新（不是新增）', async () => {
   createdAction = res.json.data.action;
 });
 
+test('信用门槛：minCredit 正常保存、非法值收敛', async () => {
+  const withMin = await api(server.baseUrl, 'POST', '/api/actions', {
+    token: alice.token,
+    body: { action: makeAction({ id: 'act_local_min1', title: '带信用门槛的卡', minCredit: 90 }) },
+  });
+  assert.equal(withMin.status, 201);
+  assert.equal(withMin.json.data.action.minCredit, 90);
+
+  const clamped = await api(server.baseUrl, 'POST', '/api/actions', {
+    token: alice.token,
+    body: { action: makeAction({ id: 'act_local_min1', minCredit: 500 }) },
+  });
+  assert.equal(clamped.status, 200);
+  assert.equal(clamped.json.data.action.minCredit, 100);
+
+  // 测试自清理，不影响其他用例对列表长度的断言
+  const removed = await api(server.baseUrl, 'DELETE', '/api/actions/act_local_min1', { token: alice.token });
+  assert.equal(removed.status, 200);
+});
+
 test('别人用同 id 覆盖 → 403 FORBIDDEN', async () => {
   const registered = await api(server.baseUrl, 'POST', '/api/auth/register', {
     body: { username: 'bob_campus', password: 'pass123456' },

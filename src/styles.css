@@ -7571,3 +7571,60 @@ body {
   font-size: 11px;
   line-height: 1.7;
 }
+
+/* —— 同路指数 + 信用徽章（卡片底部指标区） —— */
+.card-metrics {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.tonglu-index {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #E6EFC9;
+  color: #1C2721;
+  border: 1px solid rgba(28, 39, 33, 0.16);
+  cursor: help;
+}
+
+.tonglu-index b {
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.tonglu-index small {
+  font-size: 10px;
+  letter-spacing: 0.06em;
+}
+
+.credit-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: nowrap;
+  cursor: help;
+}
+
+.credit-badge.tone-good { background: rgba(140, 190, 110, 0.16); color: #3c6e35; }
+.credit-badge.tone-warn { background: rgba(214, 158, 74, 0.16); color: #8a5d1d; }
+.credit-badge.tone-risk { background: rgba(190, 84, 74, 0.16); color: #8f3a32; }
+
+.tag-min-credit {
+  background: rgba(23, 63, 50, 0.08) !important;
+  color: #173f32 !important;
+  border: 1px dashed rgba(23, 63, 50, 0.4);
+}
+
+@media (max-width: 640px) {
+  .tonglu-index small { display: none; }
+  .card-footer { flex-wrap: wrap; gap: 8px; }
+}

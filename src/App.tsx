@@ -20,6 +20,7 @@ import {
   Download,
   Dumbbell,
   Flag,
+  Gauge,
   HeartHandshake,
   Info,
   Inbox,
@@ -74,7 +75,10 @@ import { meetCodeFor } from './lib/validation';
 import { dateAfter, formatDate, localDateString, routeFromHash, tomorrow } from './lib/utils';
 import { loadActions, saveActions } from './lib/storage';
 import { DiscoverySection } from './modules/discovery';
+import { tongluIndex } from './modules/discovery/tongluIndex';
 import { FulfillmentActions, InboxPage } from './modules/fulfillment';
+import { loadFulfillment } from './modules/fulfillment/store';
+import { computeCredit, creditTier } from './modules/fulfillment/logic';
 import { REPORT_REASON_LABELS, TrustCenterPage, addReport, describeScan, filterBlocked, scanText } from './modules/trust';
 import type { ReportReason } from './modules/trust';
 import { SyncPanel } from './modules/sync';
@@ -97,6 +101,7 @@ import {
 } from './modules/eventlog';
 import type { EventSession } from './modules/eventlog';
 import { AssistantPanel } from './modules/assistant/AssistantPanel';
+import { parseIntent } from './modules/assistant/parseIntent';
 import { sendReport } from './lib/remote/api';
 import { getSession } from './lib/remote/token';
 import { applyUpdate, isStandalone, onUpdateAvailable, promptInstall } from './pwa';
@@ -398,6 +403,27 @@ function emptyDraft(input: PublishInput = ''): Draft {
     compensation: '',
     settlement: '',
     jobSafetyConfirmed: false,
+    minCredit: undefined,
+  };
+}
+
+/** 一句话成卡：把用户随手输入的一句话交给本地语义解析，自动填好卡片字段。 */
+function draftFromIdea(idea: string): Draft {
+  const base = emptyDraft();
+  const parsed = parseIntent(idea);
+  if (!parsed) {
+    return { ...base, title: idea.slice(0, 36), description: idea };
+  }
+  return {
+    ...base,
+    title: parsed.title.trim().length >= 4 ? parsed.title : idea.slice(0, 36),
+    description: parsed.description.trim().length >= 10 ? parsed.description : idea,
+    category: parsed.category,
+    mode: parsed.mode,
+    date: parsed.date,
+    time: parsed.time,
+    total: parsed.total,
+    location: parsed.location,
   };
 }
 
@@ -461,6 +487,10 @@ function JobFacts({ job }: { job: JobDetails }) {
 function ActionCard({ action, onOpen }: { action: ActionItem; onOpen: (id: string) => void }) {
   const status = actionStatus(action);
   const badge = action.joinStatus === 'host' && status !== 'closed' ? '我发起的' : statusLabel(action);
+  const index = tongluIndex(action);
+  const myCredit = action.joinStatus === 'host' && action.userCreated
+    ? computeCredit(loadFulfillment().events)
+    : null;
   return (
     <article className={`action-card accent-${action.accent}`}>
       <div className="card-color-bar" />
@@ -479,6 +509,7 @@ function ActionCard({ action, onOpen }: { action: ActionItem; onOpen: (id: strin
       <div className="card-tags">
         <span>{action.mode}</span>
         {action.tags.slice(0, 2).map((tag) => <span key={tag}>{tag}</span>)}
+        {action.minCredit ? <span className="tag-min-credit">信用 ≥ {action.minCredit}</span> : null}
       </div>
       <div className="card-info-grid">
         <div><CalendarDays size={16} /><span>{formatDate(action.date)} · {action.time}</span></div>
@@ -488,8 +519,22 @@ function ActionCard({ action, onOpen }: { action: ActionItem; onOpen: (id: strin
         <div className="host-inline">
           <Avatar initials={action.host.initials} small />
           <div><strong>{action.host.name}</strong><span>{action.host.meta.split(' · ')[0]}</span></div>
+          {myCredit !== null && (
+            <span
+              className={`credit-badge tone-${creditTier(myCredit).tone}`}
+              title={`我的信用分 ${myCredit}：完成 +2 · 按时 +1 · 爽约 −20 · 临时取消 −10，满分 100`}
+            >{creditTier(myCredit).label}</span>
+          )}
         </div>
-        <div className="people-count"><UsersRound size={16} />{action.current}/{action.total}</div>
+        <div className="card-metrics">
+          {!index.expired && (
+            <span
+              className="tonglu-index"
+              title={`同路指数 ${index.score} = 成行度 ${index.parts[0]?.value ?? 0}（报名进度）× 60% + 时间合适度 ${index.parts[1]?.value ?? 0} × 40%。越高越值得现在加入。`}
+            ><Gauge size={15} /><b>{index.score}</b><small>同路指数</small></span>
+          )}
+          <div className="people-count"><UsersRound size={16} />{action.current}/{action.total}</div>
+        </div>
       </div>
     </article>
   );
@@ -672,18 +717,31 @@ function PublishPreview({ draft }: { draft: Draft }) {
 }
 
 function PublishPage({ initialInput, onCancel, onPublish }: { initialInput: PublishInput; onCancel: () => void; onPublish: (action: ActionItem) => void }) {
-  const [draft, setDraft] = useState<Draft>(() => {
+  const [init] = useState(() => {
     const base = emptyDraft(initialInput);
+    let value = base;
+    let fromIdea = false;
     try {
       const raw = sessionStorage.getItem('tonglu-assist-draft');
-      if (!raw) return base;
+      if (!raw && typeof initialInput === 'string' && initialInput.trim()) {
+        value = draftFromIdea(initialInput);
+        fromIdea = true;
+        return { value, fromIdea };
+      }
+      if (!raw) return { value, fromIdea };
       sessionStorage.removeItem('tonglu-assist-draft');
       const parsed = JSON.parse(raw) as Partial<Draft>;
-      return { ...base, ...parsed };
+      value = { ...base, ...parsed };
+      return { value, fromIdea };
     } catch {
-      return base;
+      if (typeof initialInput === 'string' && initialInput.trim()) {
+        return { value: draftFromIdea(initialInput), fromIdea: true };
+      }
+      return { value, fromIdea };
     }
   });
+  const [draft, setDraft] = useState<Draft>(init.value);
+  const [aiPrefilled] = useState(init.fromIdea);
   const [error, setError] = useState('');
   const errorRef = useRef<HTMLDivElement>(null);
   const template = typeof initialInput === 'string' ? undefined : initialInput;
@@ -746,6 +804,7 @@ function PublishPage({ initialInput, onCancel, onPublish }: { initialInput: Publ
       joinStatus: 'host',
       userCreated: true,
       job: isJob ? { organization: draft.organization.trim(), compensation: draft.compensation.trim(), settlement: draft.settlement.trim() } : undefined,
+      minCredit: draft.minCredit,
     };
     onPublish(action);
   }
@@ -758,6 +817,7 @@ function PublishPage({ initialInput, onCancel, onPublish }: { initialInput: Publ
         <span className="publish-demo-tag"><Info size={14} />交互原型 · 演示行动卡</span>
       </div>
       {template && <div className="demo-notice template-prefill-note"><Sparkles size={16} /><span>已带入「{template.name}」的说明、同行步骤和行前清单。大型活动先生成 2—5 人小队试跑卡，日期与碰头地点仍需你确认。</span></div>}
+      {aiPrefilled && <div className="demo-notice template-prefill-note"><Sparkles size={16} /><span>一句话成卡：已用本地语义解析把「{typeof initialInput === 'string' ? initialInput.trim().slice(0, 24) : ''}…」拆成卡片字段。识别不了的部分留在下面，由你确认修改。</span></div>}
       <div className="publish-progress" aria-hidden="true">
         <span>一屏填写</span>
         <div className="publish-progress-bar"><i style={{ width: `${(filledCount / 5) * 100}%` }} /></div>
@@ -791,6 +851,7 @@ function PublishPage({ initialInput, onCancel, onPublish }: { initialInput: Publ
             </div>
             <LocationPicker value={draft.location} point={draft.locationPoint} isJob={isJob} onChange={(location, locationPoint) => { setDraft((current) => ({ ...current, location, locationPoint })); setError(''); }} />
             <label className="field"><span>{isJob ? '具体报到位置' : '具体碰头位置'} <b>必填</b></span><input value={draft.meetingPoint} onChange={(event) => update('meetingPoint', event.target.value)} placeholder={isJob ? '例如：书店入口服务台，先与值班人员核对排班' : '例如：一楼大厅绿色导视旁，不靠私信临时猜位置'} /></label>
+            <label className="field"><span>参与信用门槛 <small>选填</small></span><div className="input-with-icon"><ShieldCheck size={18} /><select value={draft.minCredit ?? ''} onChange={(event) => update('minCredit', event.target.value === '' ? undefined : Number(event.target.value))} aria-label="设置申请者最低信用分"><option value="">不限（默认，新用户满分 100）</option><option value="70">仅限信用 ≥ 70（需要留意以上）</option><option value="90">仅限信用 ≥ 90（信用良好）</option></select></div><small>降低临时放鸽子的风险；信用分由完成与按时记录累计，爽约 −20、临时取消 −10。</small></label>
             <div className="safety-inline"><ShieldCheck size={22} /><div><strong>优先选择校园公共区域</strong><p>不公开宿舍门牌、精确实时位置等敏感信息。任何人都可以中途退出，不需要解释。</p></div></div>
           </div>
 
@@ -1379,6 +1440,17 @@ function DetailPage({
   const [meetOpen, setMeetOpen] = useState(false);
   const [reportDraft, setReportDraft] = useState(action.receipt?.note ?? '');
   const remaining = action.total - action.current;
+  /** 申请前校验发起人设置的信用门槛；信用分来自本机履约记录，新用户默认 100。 */
+  function requestJoin() {
+    if (action.minCredit) {
+      const my = computeCredit(loadFulfillment().events);
+      if (my < action.minCredit) {
+        onToast(`发起人要求信用 ≥ ${action.minCredit}，当前 ${my} 分。先完成几次「按时到达」积累信用，再回来申请吧。`);
+        return;
+      }
+    }
+    onJoin();
+  }
   const isJob = action.category === '兼职协作';
   const receipt = action.receipt;
   const isHost = action.joinStatus === 'host';
@@ -1388,7 +1460,7 @@ function DetailPage({
     ? { text: '查看这次的战报', meta: `${receipt.attendees}/${action.total} 人到场`, dark: true, disabled: false, run: () => { document.getElementById('together-report')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }
     : canSubmitReceipt
       ? { text: isHost ? '提交完成回执' : '碰一碰，确认到达', meta: isHost ? '活动结束后记录这次同路' : '到场后和发起人核对暗号', dark: true, disabled: false, run: () => setMeetOpen(true) }
-      : { text: joinText, meta: remaining > 0 ? `还有 ${remaining} 个位置` : '这次人数已满', dark: false, disabled: action.joinStatus !== 'none' || remaining === 0, run: onJoin };
+      : { text: joinText, meta: remaining > 0 ? `还有 ${remaining} 个位置` : '这次人数已满', dark: false, disabled: action.joinStatus !== 'none' || remaining === 0, run: requestJoin };
   return (
     <section className="detail-page page-shell">
       <div className="detail-topbar"><button className="back-link" onClick={onBack}><ArrowLeft size={17} />返回行动广场</button><button className="share-button" onClick={onCopy}>{copied ? <Check size={16} /> : <Copy size={16} />}{copied ? '链接已复制' : '复制行动卡链接'}</button></div>
@@ -1401,6 +1473,7 @@ function DetailPage({
             <span><CalendarDays size={15} />{formatDate(action.date)} {action.time}</span>
             <span><MapPin size={15} />{action.location}</span>
             <span><UsersRound size={15} />{action.current}/{action.total} 人</span>
+            {action.minCredit ? <span><ShieldCheck size={15} />申请需信用 ≥ {action.minCredit}</span> : null}
           </div>
           <div className="detail-tags">{[action.mode, ...action.tags].map((tag) => <span key={tag}>{tag}</span>)}</div>
         </div>

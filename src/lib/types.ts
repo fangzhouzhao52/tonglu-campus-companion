@@ -96,6 +96,8 @@ export type ActionItem = {
   cancelledAt?: string;
   userCreated?: boolean;
   job?: JobDetails;
+  /** 发起人设置的参与信用门槛；不设置表示不限。 */
+  minCredit?: number;
 };
 
 export type Draft = {
@@ -115,4 +117,6 @@ export type Draft = {
   compensation: string;
   settlement: string;
   jobSafetyConfirmed: boolean;
+  /** 参与信用门槛；undefined 表示不限。 */
+  minCredit?: number;
 };

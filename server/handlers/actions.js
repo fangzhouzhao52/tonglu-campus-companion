@@ -64,6 +64,8 @@ const FIELD_NORMALIZERS = {
   meetingPoint: (v) => truncate(str(v), 200),
   current: (v) => int(v, 1, 1, 999),
   total: (v) => int(v, 2, 1, 999),
+  // 发起人设置的参与信用门槛；未提供/为空时保持 undefined（不限）。
+  minCredit: (v) => (v === undefined || v === null || v === '' ? undefined : int(v, 0, 1, 100)),
   mode: (v) => truncate(str(v), 40),
   tags: (v) => strList(v, 20, 40),
   steps: (v) => strList(v, 30, 120),
