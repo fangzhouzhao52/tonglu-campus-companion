@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import {
   ArrowLeft,
@@ -46,7 +46,9 @@ import {
   Zap,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import { ActionLocationMap, LocationPicker } from './Amap';
+// 高德地图与选点器按需加载：不进首屏包，只有真正用到地图时才拉取。
+const ActionLocationMap = lazy(() => import('./Amap').then((mod) => ({ default: mod.ActionLocationMap })));
+const LocationPicker = lazy(() => import('./Amap').then((mod) => ({ default: mod.LocationPicker })));
 import type {
   Accent,
   ActionItem,
@@ -849,7 +851,9 @@ function PublishPage({ initialInput, onCancel, onPublish }: { initialInput: Publ
               <label className="field"><span>开始时间 <b>必填</b></span><div className="input-with-icon"><Clock3 size={18} /><input type="time" value={draft.time} onChange={(event) => update('time', event.target.value)} /></div></label>
               <div className="field"><span>{isJob ? '需要几位参与者' : '需要几位同行者'}<small>含发起人</small></span><div className="number-stepper"><button type="button" onClick={() => update('total', Math.max(2, draft.total - 1))} disabled={draft.total <= 2} aria-label="减少人数"><Minus size={18} /></button><strong>{draft.total}<small>人</small></strong><button type="button" onClick={() => update('total', Math.min(5, draft.total + 1))} disabled={draft.total >= 5} aria-label="增加人数"><Plus size={18} /></button></div></div>
             </div>
-            <LocationPicker value={draft.location} point={draft.locationPoint} isJob={isJob} onChange={(location, locationPoint) => { setDraft((current) => ({ ...current, location, locationPoint })); setError(''); }} />
+            <Suspense fallback={<div className="lazy-picker-fallback" aria-hidden="true" />}>
+              <LocationPicker value={draft.location} point={draft.locationPoint} isJob={isJob} onChange={(location, locationPoint) => { setDraft((current) => ({ ...current, location, locationPoint })); setError(''); }} />
+            </Suspense>
             <label className="field"><span>{isJob ? '具体报到位置' : '具体碰头位置'} <b>必填</b></span><input value={draft.meetingPoint} onChange={(event) => update('meetingPoint', event.target.value)} placeholder={isJob ? '例如：书店入口服务台，先与值班人员核对排班' : '例如：一楼大厅绿色导视旁，不靠私信临时猜位置'} /></label>
             <label className="field"><span>参与信用门槛 <small>选填</small></span><div className="input-with-icon"><ShieldCheck size={18} /><select value={draft.minCredit ?? ''} onChange={(event) => update('minCredit', event.target.value === '' ? undefined : Number(event.target.value))} aria-label="设置申请者最低信用分"><option value="">不限（默认，新用户满分 100）</option><option value="70">仅限信用 ≥ 70（需要留意以上）</option><option value="90">仅限信用 ≥ 90（信用良好）</option></select></div><small>降低临时放鸽子的风险；信用分由完成与按时记录累计，爽约 −20、临时取消 −10。</small></label>
             <div className="safety-inline"><ShieldCheck size={22} /><div><strong>优先选择校园公共区域</strong><p>不公开宿舍门牌、精确实时位置等敏感信息。任何人都可以中途退出，不需要解释。</p></div></div>
@@ -1494,7 +1498,11 @@ function DetailPage({
               <div><CalendarDays size={22} /><span>什么时候</span><strong>{formatDate(action.date)}</strong><p>{action.time} 开始，请提前 5 分钟到</p></div>
               <div><MapPin size={22} /><span>在哪里</span><strong>{action.location}</strong><p>{action.meetingPoint}</p></div>
             </div>
-            {action.locationPoint && <ActionLocationMap name={action.location} point={action.locationPoint} />}
+            {action.locationPoint && (
+              <Suspense fallback={<div className="lazy-map-fallback" aria-hidden="true" />}>
+                <ActionLocationMap name={action.location} point={action.locationPoint} />
+              </Suspense>
+            )}
           </section>
           <section className="detail-section">
             <div className="detail-section-title"><span>02</span><h2>我们会这样同路</h2></div>

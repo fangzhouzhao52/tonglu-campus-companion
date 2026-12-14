@@ -1,4 +1,3 @@
-import { amapConfigured, loadAmapWithPlugins } from '../../Amap';
 import type { CommuteResult, DiscoveryPoint } from './types';
 
 const EARTH_RADIUS_KM = 6371.0088;
@@ -27,20 +26,29 @@ type AmapDrivingNamespace = {
 
 let drivingNamespacePromise: Promise<AmapDrivingNamespace | null> | null = null;
 
+// 与 Amap.tsx 保持同一判断，但不引入其模块，避免地图代码被打进首屏包。
+const amapConfigured = Boolean(
+  (import.meta.env.VITE_AMAP_KEY ?? '').trim() && (import.meta.env.VITE_AMAP_SECURITY_CODE ?? '').trim(),
+);
+
 function loadDrivingNamespace(): Promise<AmapDrivingNamespace | null> {
   if (!amapConfigured) return Promise.resolve(null);
-  if (!drivingNamespacePromise) {
-    drivingNamespacePromise = loadAmapWithPlugins(['AMap.Driving'])
-      .then((api) => {
-        const namespace = api as unknown as AmapDrivingNamespace;
-        return typeof namespace.Driving === 'function' ? namespace : null;
-      })
-      .catch(() => null)
-      .then((namespace) => {
-        if (!namespace) drivingNamespacePromise = null;
-        return namespace;
-      });
-  }
+  if (drivingNamespacePromise) return drivingNamespacePromise;
+  // 高德模块按需拉取，不进入首屏包；未配置时直接短路。
+  drivingNamespacePromise = import('../../Amap')
+    .then((mod) => {
+      if (!mod.amapConfigured) return null;
+      return mod.loadAmapWithPlugins(['AMap.Driving'])
+        .then((api) => {
+          const namespace = api as unknown as AmapDrivingNamespace;
+          return typeof namespace.Driving === 'function' ? namespace : null;
+        });
+    })
+    .catch(() => null)
+    .then((namespace) => {
+      if (!namespace) drivingNamespacePromise = null;
+      return namespace;
+    });
   return drivingNamespacePromise;
 }
 

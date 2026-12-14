@@ -1,4 +1,5 @@
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;600;700;800&display=swap');
+/* 字体改由 index.html 异步加载（preconnect + 非阻塞 stylesheet），
+   这里不再用 @import，避免「CSS → 字体 CSS → 字体文件」串行阻塞首屏。 */
 
 :root {
   font-family: 'DM Sans', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif;
@@ -1557,6 +1558,21 @@ a {
   position: relative;
   height: 280px;
   background: #e9ece5;
+}
+
+/* 地图模块按需加载时的占位：高度与真实地图一致，避免布局跳动 */
+.lazy-map-fallback {
+  height: 280px;
+  margin-top: 16px;
+  border-radius: 12px;
+  background: #e9ece5;
+}
+
+.lazy-picker-fallback {
+  min-height: 132px;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  background: var(--paper);
 }
 
 .amap-canvas {

@@ -15,4 +15,15 @@ export default defineConfig({
     // 字符串常量必须用 JSON.stringify 包裹，否则会被当成变量名注入
     __BUILD_ID__: JSON.stringify(BUILD_ID),
   },
+  build: {
+    rollupOptions: {
+      output: {
+        // 框架与图标库各自成块：业务代码改动时这两块 hash 不变，可长期命中缓存
+        manualChunks: {
+          react: ['react', 'react-dom'],
+          icons: ['lucide-react'],
+        },
+      },
+    },
+  },
 });
