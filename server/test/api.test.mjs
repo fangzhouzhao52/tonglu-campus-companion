@@ -1,0 +1,1132 @@
+/**
+ * 集成测试：真的把 server/index.js 起成子进程（随机端口 + 临时 DATA_DIR），
+ * 走真实 HTTP，覆盖主流程与主要错误分支。
+ *
+ * 运行：npm run server:test（等价 node --test server/test）
+ */
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const SERVER_ENTRY = path.join(HERE, '..', 'index.js');
+
+function makeTempDataDir() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'tonglu-api-'));
+}
+
+/** 起一个服务子进程，返回 { baseUrl, stop(), stderr() } */
+function startServer(dataDir, extraEnv = {}) {
+  return new Promise((resolve, reject) => {
+    const env = { ...process.env, PORT: '0', DATA_DIR: dataDir, ...extraEnv };
+    // 默认不启用导出/恢复，避免继承外部环境变量导致用例互相干扰
+    if (!Object.hasOwn(extraEnv, 'EXPORT_KEY')) env.EXPORT_KEY = '';
+    const child = spawn(process.execPath, [SERVER_ENTRY], {
+      env,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+
+    let stdout = '';
+    let stderr = '';
+    let settled = false;
+
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      child.kill('SIGKILL');
+      reject(new Error(`服务启动超时\nstdout: ${stdout}\nstderr: ${stderr}`));
+    }, 20000);
+
+    child.stderr.on('data', (chunk) => {
+      stderr += chunk.toString();
+    });
+
+    child.stdout.on('data', (chunk) => {
+      stdout += chunk.toString();
+      const match = /listening on http:\/\/[^:]+:(\d+)/.exec(stdout);
+      if (!match || settled) return;
+      settled = true;
+      clearTimeout(timer);
+      const port = Number(match[1]);
+      resolve({
+        child,
+        port,
+        baseUrl: `http://127.0.0.1:${port}`,
+        stdout: () => stdout,
+        stderr: () => stderr,
+        async stop() {
+          if (child.exitCode !== null) return;
+          await new Promise((done) => {
+            child.once('exit', done);
+            child.kill('SIGTERM');
+            setTimeout(() => child.kill('SIGKILL'), 3000).unref?.();
+          });
+        },
+      });
+    });
+
+    child.once('error', (err) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      reject(err);
+    });
+
+    child.once('exit', (code) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      reject(new Error(`服务进程提前退出 code=${code}\nstdout: ${stdout}\nstderr: ${stderr}`));
+    });
+  });
+}
+
+async function api(baseUrl, method, pathname, options = {}) {
+  const headers = {};
+  if (options.headers) Object.assign(headers, options.headers);
+  if (options.token) headers.Authorization = `Bearer ${options.token}`;
+  let payload;
+  if (options.rawBody !== undefined) {
+    headers['Content-Type'] = 'application/json';
+    payload = options.rawBody;
+  } else if (options.body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+    payload = JSON.stringify(options.body);
+  }
+
+  const res = await fetch(`${baseUrl}${pathname}`, { method, headers, body: payload });
+  const text = await res.text();
+  let json = null;
+  try {
+    json = text ? JSON.parse(text) : null;
+  } catch {
+    json = null;
+  }
+  return { status: res.status, headers: res.headers, json, text };
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function makeAction(overrides = {}) {
+  return {
+    id: 'act_local_1',
+    title: '去图书馆占座',
+    description: '下午一起自习两小时',
+    category: '学习成长',
+    date: '2026-12-20',
+    time: '14:00',
+    location: '图书馆东门',
+    locationPoint: { lng: 116.30, lat: 39.98, address: '图书馆' },
+    meetingPoint: '东门台阶',
+    current: 1,
+    total: 2,
+    host: { name: '阿离', initials: '阿', meta: '大二 · 信息学院' },
+    mode: '自习',
+    tags: ['自习', '安静'],
+    steps: ['东门集合', '进馆占座'],
+    checklist: ['带校园卡'],
+    accent: 'blue',
+    joinStatus: 'host',
+    userCreated: true,
+    job: undefined,
+    completed: false,
+    completedAt: '',
+    report: '',
+    ...overrides,
+  };
+}
+
+let server;
+let dataDir;
+
+before(async () => {
+  dataDir = makeTempDataDir();
+  server = await startServer(dataDir);
+});
+
+after(async () => {
+  if (server) await server.stop();
+  if (dataDir) fs.rmSync(dataDir, { recursive: true, force: true });
+});
+
+test('GET /api/health 返回 ok 与计数', async () => {
+  const res = await api(server.baseUrl, 'GET', '/api/health');
+  assert.equal(res.status, 200);
+  assert.equal(res.json.ok, true);
+  assert.equal(res.json.data.status, 'ok');
+  assert.equal(typeof res.json.data.time, 'string');
+  assert.equal(typeof res.json.data.version, 'string');
+  assert.equal(res.json.data.users, 0);
+  assert.equal(res.json.data.actions, 0);
+});
+
+test('CORS：OPTIONS 预检放行 *', async () => {
+  const res = await api(server.baseUrl, 'OPTIONS', '/api/auth/register');
+  assert.ok(res.status === 204 || res.status === 200, `期望 204/200，实际 ${res.status}`);
+  assert.equal(res.headers.get('access-control-allow-origin'), '*');
+  assert.match(String(res.headers.get('access-control-allow-methods')), /PATCH/);
+  assert.match(String(res.headers.get('access-control-allow-headers')), /Authorization/);
+});
+
+test('注册校验：用户名太短 / 密码太短 → 400', async () => {
+  const shortName = await api(server.baseUrl, 'POST', '/api/auth/register', {
+    body: { username: 'ab', password: '123456' },
+  });
+  assert.equal(shortName.status, 400);
+  assert.equal(shortName.json.ok, false);
+  assert.equal(shortName.json.error.code, 'INVALID_USERNAME');
+
+  const shortPwd = await api(server.baseUrl, 'POST', '/api/auth/register', {
+    body: { username: 'alice_campus', password: '123' },
+  });
+  assert.equal(shortPwd.status, 400);
+  assert.equal(shortPwd.json.error.code, 'INVALID_PASSWORD');
+});
+
+test('非法 JSON → 400 INVALID_JSON', async () => {
+  const res = await api(server.baseUrl, 'POST', '/api/auth/register', { rawBody: '{"username": ' });
+  assert.equal(res.status, 400);
+  assert.equal(res.json.ok, false);
+  assert.equal(res.json.error.code, 'INVALID_JSON');
+});
+
+test('请求体超过 1MB → 413 PAYLOAD_TOO_LARGE', async () => {
+  const huge = JSON.stringify({ username: 'big_user', password: 'x'.repeat(1024 * 1024 + 16) });
+  const res = await api(server.baseUrl, 'POST', '/api/auth/register', { rawBody: huge });
+  assert.equal(res.status, 413);
+  assert.equal(res.json.error.code, 'PAYLOAD_TOO_LARGE');
+});
+
+let alice;
+let bob;
+let carol;
+
+test('注册成功返回 token 与干净的用户对象', async () => {
+  const res = await api(server.baseUrl, 'POST', '/api/auth/register', {
+    body: { username: 'alice_campus', password: 'pass123456' },
+  });
+  assert.equal(res.status, 201);
+  assert.equal(res.json.ok, true);
+  assert.equal(typeof res.json.data.token, 'string');
+  assert.equal(res.json.data.token.length, 64);
+  assert.equal(res.json.data.user.username, 'alice_campus');
+  assert.ok(res.json.data.user.id);
+  assert.ok(res.json.data.user.createdAt);
+  assert.equal(res.json.data.user.password, undefined);
+  assert.equal(res.json.data.user.hash, undefined);
+  assert.equal(res.json.data.user.salt, undefined);
+  alice = res.json.data;
+});
+
+test('重复注册同名 → 409 USER_EXISTS', async () => {
+  const res = await api(server.baseUrl, 'POST', '/api/auth/register', {
+    body: { username: 'alice_campus', password: 'other-pass' },
+  });
+  assert.equal(res.status, 409);
+  assert.equal(res.json.error.code, 'USER_EXISTS');
+});
+
+test('登录失败统一 401 BAD_CREDENTIALS（不区分用户不存在/密码错误）', async () => {
+  const wrongPassword = await api(server.baseUrl, 'POST', '/api/auth/login', {
+    body: { username: 'alice_campus', password: 'wrong-pass' },
+  });
+  assert.equal(wrongPassword.status, 401);
+  assert.equal(wrongPassword.json.error.code, 'BAD_CREDENTIALS');
+
+  const noSuchUser = await api(server.baseUrl, 'POST', '/api/auth/login', {
+    body: { username: 'nobody_here', password: 'wrong-pass' },
+  });
+  assert.equal(noSuchUser.status, 401);
+  assert.equal(noSuchUser.json.error.code, 'BAD_CREDENTIALS');
+});
+
+test('登录成功，GET /api/auth/me 可用', async () => {
+  const login = await api(server.baseUrl, 'POST', '/api/auth/login', {
+    body: { username: 'alice_campus', password: 'pass123456' },
+  });
+  assert.equal(login.status, 200);
+  assert.equal(login.json.data.user.id, alice.user.id);
+
+  const me = await api(server.baseUrl, 'GET', '/api/auth/me', { token: login.json.data.token });
+  assert.equal(me.status, 200);
+  assert.equal(me.json.data.user.username, 'alice_campus');
+  assert.equal(me.json.data.user.hash, undefined);
+});
+
+test('邮箱注册与登录返回统一用户字段，注册密码至少 8 位', async () => {
+  const shortPassword = await api(server.baseUrl, 'POST', '/api/auth/register', {
+    body: { email: 'campus@example.com', password: 'pass123', nickname: '校园同路人' },
+  });
+  assert.equal(shortPassword.status, 400);
+  assert.equal(shortPassword.json.error.code, 'INVALID_PASSWORD');
+
+  const registered = await api(server.baseUrl, 'POST', '/api/auth/register', {
+    body: { email: 'campus@example.com', password: 'pass1234', nickname: '校园同路人' },
+  });
+  assert.equal(registered.status, 201);
+  assert.equal(registered.json.data.user.channel, 'email');
+  assert.equal(registered.json.data.user.nickname, '校园同路人');
+  assert.equal(registered.json.data.user.email, 'campus@example.com');
+  assert.equal(registered.json.data.user.hash, undefined);
+  assert.equal(registered.json.data.user.salt, undefined);
+
+  const login = await api(server.baseUrl, 'POST', '/api/auth/login', {
+    body: { email: 'campus@example.com', password: 'pass1234' },
+  });
+  assert.equal(login.status, 200);
+  assert.equal(login.json.data.user.id, registered.json.data.user.id);
+});
+
+test('手机验证码由服务端签发，校验后一次性消费并复用账号', async () => {
+  const phone = '13800001111';
+  const missingChallenge = await api(server.baseUrl, 'POST', '/api/auth/phone', {
+    body: { phone, code: '123456' },
+  });
+  assert.equal(missingChallenge.status, 400);
+  assert.equal(missingChallenge.json.error.code, 'INVALID_CHALLENGE');
+
+  const issued = await api(server.baseUrl, 'POST', '/api/auth/phone/code', { body: { phone } });
+  assert.equal(issued.status, 201);
+  assert.equal(issued.json.data.demo, true);
+  assert.match(issued.json.data.demoCode, /^\d{6}$/);
+  assert.ok(issued.json.data.challengeId);
+  assert.ok(Math.abs(Date.parse(issued.json.data.expiresAt) - Date.now() - 5 * 60 * 1000) < 5000);
+
+  const wrongCode = issued.json.data.demoCode === '000000' ? '000001' : '000000';
+  const wrong = await api(server.baseUrl, 'POST', '/api/auth/phone', {
+    body: { phone, challengeId: issued.json.data.challengeId, code: wrongCode },
+  });
+  assert.equal(wrong.status, 400);
+  assert.equal(wrong.json.error.code, 'INVALID_CODE');
+  assert.match(wrong.json.error.message, /还可尝试 4 次/);
+
+  const verified = await api(server.baseUrl, 'POST', '/api/auth/phone', {
+    body: {
+      phone,
+      challengeId: issued.json.data.challengeId,
+      code: issued.json.data.demoCode,
+      nickname: '手机同路人',
+    },
+  });
+  assert.equal(verified.status, 201);
+  assert.equal(verified.json.data.user.channel, 'phone');
+  assert.equal(verified.json.data.user.phone, phone);
+  assert.equal(verified.json.data.user.nickname, '手机同路人');
+
+  const replay = await api(server.baseUrl, 'POST', '/api/auth/phone', {
+    body: { phone, challengeId: issued.json.data.challengeId, code: issued.json.data.demoCode },
+  });
+  assert.equal(replay.status, 400);
+  assert.equal(replay.json.error.code, 'CODE_EXPIRED');
+
+  const reissued = await api(server.baseUrl, 'POST', '/api/auth/phone/code', { body: { phone } });
+  const login = await api(server.baseUrl, 'POST', '/api/auth/phone', {
+    body: { phone, challengeId: reissued.json.data.challengeId, code: reissued.json.data.demoCode },
+  });
+  assert.equal(login.status, 200);
+  assert.equal(login.json.data.user.id, verified.json.data.user.id);
+});
+
+test('手机验证码连续错误 5 次后作废', async () => {
+  const phone = '13800002222';
+  const issued = await api(server.baseUrl, 'POST', '/api/auth/phone/code', { body: { phone } });
+  const wrongCode = issued.json.data.demoCode === '000000' ? '000001' : '000000';
+
+  for (let attempt = 1; attempt <= 5; attempt += 1) {
+    const result = await api(server.baseUrl, 'POST', '/api/auth/phone', {
+      body: { phone, challengeId: issued.json.data.challengeId, code: wrongCode },
+    });
+    assert.equal(result.status, 400);
+    assert.equal(result.json.error.code, attempt === 5 ? 'CODE_ATTEMPTS_EXCEEDED' : 'INVALID_CODE');
+  }
+
+  const correct = await api(server.baseUrl, 'POST', '/api/auth/phone', {
+    body: { phone, challengeId: issued.json.data.challengeId, code: issued.json.data.demoCode },
+  });
+  assert.equal(correct.status, 400);
+  assert.equal(correct.json.error.code, 'CODE_EXPIRED');
+});
+
+test('第三方演示授权复用同一服务端账号并拒绝未知平台', async () => {
+  const invalid = await api(server.baseUrl, 'POST', '/api/auth/oauth', { body: { provider: 'unknown' } });
+  assert.equal(invalid.status, 400);
+  assert.equal(invalid.json.error.code, 'INVALID_PROVIDER');
+
+  const first = await api(server.baseUrl, 'POST', '/api/auth/oauth', { body: { provider: 'wechat' } });
+  assert.equal(first.status, 201);
+  assert.equal(first.json.data.user.channel, 'oauth');
+  assert.equal(first.json.data.user.provider, 'wechat');
+
+  const second = await api(server.baseUrl, 'POST', '/api/auth/oauth', { body: { provider: 'wechat' } });
+  assert.equal(second.status, 200);
+  assert.equal(second.json.data.user.id, first.json.data.user.id);
+});
+
+test('缺少 token 访问需鉴权接口 → 401 UNAUTHORIZED', async () => {
+  const me = await api(server.baseUrl, 'GET', '/api/auth/me');
+  assert.equal(me.status, 401);
+  assert.equal(me.json.error.code, 'UNAUTHORIZED');
+
+  const badToken = await api(server.baseUrl, 'GET', '/api/auth/me', { token: 'deadbeef' });
+  assert.equal(badToken.status, 401);
+  assert.equal(badToken.json.error.code, 'UNAUTHORIZED');
+});
+
+test('广场无需鉴权；未登录不能发卡', async () => {
+  const list = await api(server.baseUrl, 'GET', '/api/actions');
+  assert.equal(list.status, 200);
+  assert.deepEqual(list.json.data.actions, []);
+
+  const denied = await api(server.baseUrl, 'POST', '/api/actions', { body: { action: makeAction() } });
+  assert.equal(denied.status, 401);
+  assert.equal(denied.json.error.code, 'UNAUTHORIZED');
+});
+
+let createdAction;
+
+test('发卡成功：服务端补 serverId/ownerId/createdAt/updatedAt', async () => {
+  const res = await api(server.baseUrl, 'POST', '/api/actions', {
+    token: alice.token,
+    body: { action: makeAction() },
+  });
+  assert.equal(res.status, 201);
+  const action = res.json.data.action;
+  assert.equal(action.id, 'act_local_1');
+  assert.equal(action.title, '去图书馆占座');
+  assert.ok(action.serverId);
+  assert.equal(action.ownerId, alice.user.id);
+  assert.ok(action.createdAt);
+  assert.ok(action.updatedAt);
+  assert.deepEqual(action.participants, []);
+  assert.equal(action.current, 1);
+  assert.equal(action.total, 2);
+  assert.deepEqual(action.tags, ['自习', '安静']);
+  createdAction = action;
+});
+
+test('同 id 重复 POST 视为更新（不是新增）', async () => {
+  const res = await api(server.baseUrl, 'POST', '/api/actions', {
+    token: alice.token,
+    body: { action: makeAction({ title: '去图书馆占座（改）' }) },
+  });
+  assert.equal(res.status, 200);
+  assert.equal(res.json.data.action.title, '去图书馆占座（改）');
+  assert.equal(res.json.data.action.serverId, createdAction.serverId);
+  assert.equal(res.json.data.action.createdAt, createdAction.createdAt);
+
+  const list = await api(server.baseUrl, 'GET', '/api/actions');
+  assert.equal(list.json.data.actions.length, 1);
+  createdAction = res.json.data.action;
+});
+
+test('别人用同 id 覆盖 → 403 FORBIDDEN', async () => {
+  const registered = await api(server.baseUrl, 'POST', '/api/auth/register', {
+    body: { username: 'bob_campus', password: 'pass123456' },
+  });
+  assert.equal(registered.status, 201);
+  bob = registered.json.data;
+
+  const res = await api(server.baseUrl, 'POST', '/api/actions', {
+    token: bob.token,
+    body: { action: makeAction({ id: 'act_local_1', title: '抢卡' }) },
+  });
+  assert.equal(res.status, 403);
+  assert.equal(res.json.error.code, 'FORBIDDEN');
+});
+
+test('PATCH：非发布者 403，不存在 404，发布者成功', async () => {
+  const forbidden = await api(server.baseUrl, 'PATCH', '/api/actions/act_local_1', {
+    token: bob.token,
+    body: { patch: { title: '篡改' } },
+  });
+  assert.equal(forbidden.status, 403);
+  assert.equal(forbidden.json.error.code, 'FORBIDDEN');
+
+  const missing = await api(server.baseUrl, 'PATCH', '/api/actions/not_exist', {
+    token: alice.token,
+    body: { patch: { title: '不存在' } },
+  });
+  assert.equal(missing.status, 404);
+  assert.equal(missing.json.error.code, 'NOT_FOUND');
+
+  const ok = await api(server.baseUrl, 'PATCH', '/api/actions/act_local_1', {
+    token: alice.token,
+    body: { patch: { description: '换个说法', total: 3 } },
+  });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.json.data.action.description, '换个说法');
+  assert.equal(ok.json.data.action.total, 3);
+  assert.equal(ok.json.data.action.ownerId, alice.user.id);
+});
+
+test('申请加入：participants + current 自动 + 系统消息', async () => {
+  const join1 = await api(server.baseUrl, 'POST', '/api/actions/act_local_1/join', {
+    token: bob.token,
+    body: { message: '我也要去' },
+  });
+  assert.equal(join1.status, 200);
+  const action = join1.json.data.action;
+  assert.equal(action.participants.length, 1);
+  assert.equal(action.participants[0].userId, bob.user.id);
+  assert.equal(action.participants[0].username, 'bob_campus');
+  assert.equal(action.current, 2);
+  assert.equal(join1.json.data.messages.length, 1);
+  assert.equal(join1.json.data.messages[0].kind, 'system');
+  assert.equal(join1.json.data.messages[0].text, 'bob_campus 申请加入');
+
+  // 重复申请不重复写消息
+  const again = await api(server.baseUrl, 'POST', '/api/actions/act_local_1/join', {
+    token: bob.token,
+    body: {},
+  });
+  assert.equal(again.status, 200);
+  assert.equal(again.json.data.action.participants.length, 1);
+  assert.equal(again.json.data.messages.length, 1);
+});
+
+test('current：多人加入但不超过 total', async () => {
+  const registered = await api(server.baseUrl, 'POST', '/api/auth/register', {
+    body: { username: 'carol_campus', password: 'pass123456' },
+  });
+  carol = registered.json.data;
+
+  const join = await api(server.baseUrl, 'POST', '/api/actions/act_local_1/join', {
+    token: carol.token,
+    body: {},
+  });
+  assert.equal(join.status, 200);
+  // total 已被 PATCH 改成 3：participants(2) + 发布者 = 3
+  assert.equal(join.json.data.action.current, 3);
+  assert.equal(join.json.data.action.participants.length, 2);
+});
+
+test('发布者不能申请自己的卡 → 409', async () => {
+  const res = await api(server.baseUrl, 'POST', '/api/actions/act_local_1/join', {
+    token: alice.token,
+    body: {},
+  });
+  assert.equal(res.status, 409);
+  assert.equal(res.json.error.code, 'ALREADY_HOST');
+});
+
+test('线程：非参与者 403，参与者/发布者可读', async () => {
+  const outsider = await api(server.baseUrl, 'POST', '/api/auth/register', {
+    body: { username: 'dave_campus', password: 'pass123456' },
+  });
+  const dave = outsider.json.data;
+
+  const denied = await api(server.baseUrl, 'GET', '/api/threads/act_local_1', { token: dave.token });
+  assert.equal(denied.status, 403);
+  assert.equal(denied.json.error.code, 'FORBIDDEN');
+
+  const asHost = await api(server.baseUrl, 'GET', '/api/threads/act_local_1', { token: alice.token });
+  assert.equal(asHost.status, 200);
+  assert.equal(asHost.json.data.messages.length, 2);
+
+  const asMember = await api(server.baseUrl, 'GET', '/api/threads/act_local_1', { token: bob.token });
+  assert.equal(asMember.status, 200);
+
+  const missing = await api(server.baseUrl, 'GET', '/api/threads/no_such_action', { token: alice.token });
+  assert.equal(missing.status, 404);
+});
+
+test('发消息：空/超长 400，正常 201', async () => {
+  const empty = await api(server.baseUrl, 'POST', '/api/threads/act_local_1/messages', {
+    token: bob.token,
+    body: { text: '   ' },
+  });
+  assert.equal(empty.status, 400);
+  assert.equal(empty.json.error.code, 'INVALID_TEXT');
+
+  const tooLong = await api(server.baseUrl, 'POST', '/api/threads/act_local_1/messages', {
+    token: bob.token,
+    body: { text: '啊'.repeat(501) },
+  });
+  assert.equal(tooLong.status, 400);
+  assert.equal(tooLong.json.error.code, 'INVALID_TEXT');
+
+  const ok = await api(server.baseUrl, 'POST', '/api/threads/act_local_1/messages', {
+    token: bob.token,
+    body: { text: '我 14:00 到东门' },
+  });
+  assert.equal(ok.status, 201);
+  const message = ok.json.data.message;
+  assert.equal(message.kind, 'user');
+  assert.equal(message.authorId, bob.user.id);
+  assert.equal(message.authorName, 'bob_campus');
+  assert.equal(message.text, '我 14:00 到东门');
+  assert.equal(message.actionId, 'act_local_1');
+  assert.ok(message.id);
+  assert.ok(message.at);
+});
+
+test('删除行动卡：未登录 401、不存在 404、非发布者 403、发布者成功后连带清线程与提醒', async () => {
+  const missingToken = await api(server.baseUrl, 'DELETE', '/api/actions/act_del_1');
+  assert.equal(missingToken.status, 401);
+  assert.equal(missingToken.json.error.code, 'UNAUTHORIZED');
+
+  const created = await api(server.baseUrl, 'POST', '/api/actions', {
+    token: bob.token,
+    body: { action: makeAction({ id: 'act_del_1', title: '待删除的示例卡' }) },
+  });
+  assert.equal(created.status, 201);
+
+  // 造一条线程消息与一条推送提醒，验证删除时会一起清理
+  const joined = await api(server.baseUrl, 'POST', '/api/actions/act_del_1/join', {
+    token: carol.token,
+    body: { message: '我也来' },
+  });
+  assert.equal(joined.status, 200);
+  assert.equal(joined.json.data.messages.length, 1);
+
+  const endpoint = 'https://push.example.com/tonglu-delete-test';
+  const subscribed = await api(server.baseUrl, 'POST', '/api/push/subscribe', {
+    token: bob.token,
+    body: {
+      subscription: {
+        endpoint,
+        keys: {
+          p256dh: Buffer.alloc(65, 1).toString('base64url'),
+          auth: Buffer.alloc(16, 2).toString('base64url'),
+        },
+      },
+      reminders: [{ actionId: 'act_del_1', title: '待删除的示例卡', at: '2030-01-01T00:00:00.000Z' }],
+    },
+  });
+  assert.equal(subscribed.status, 200);
+  assert.equal(subscribed.json.data.reminders, 1);
+
+  const missing = await api(server.baseUrl, 'DELETE', '/api/actions/no_such_action', { token: bob.token });
+  assert.equal(missing.status, 404);
+  assert.equal(missing.json.error.code, 'NOT_FOUND');
+
+  // alice 不是发布者，删不掉 bob 的卡
+  const forbidden = await api(server.baseUrl, 'DELETE', '/api/actions/act_del_1', { token: alice.token });
+  assert.equal(forbidden.status, 403);
+  assert.equal(forbidden.json.error.code, 'FORBIDDEN');
+
+  const stillThere = await api(server.baseUrl, 'GET', '/api/actions');
+  assert.ok(stillThere.json.data.actions.some((item) => item.id === 'act_del_1'), '403 后卡片必须还在');
+
+  const ok = await api(server.baseUrl, 'DELETE', '/api/actions/act_del_1', { token: bob.token });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.json.ok, true);
+  assert.deepEqual(ok.json.data, { deleted: true, id: 'act_del_1' });
+
+  const list = await api(server.baseUrl, 'GET', '/api/actions');
+  assert.equal(
+    list.json.data.actions.some((item) => item.id === 'act_del_1'),
+    false,
+    `列表里不应再有 act_del_1：${list.json.data.actions.map((item) => item.id)}`,
+  );
+
+  // 线程随卡一起消失：再读会话只会得到 404，而不是残留消息
+  const thread = await api(server.baseUrl, 'GET', '/api/threads/act_del_1', { token: bob.token });
+  assert.equal(thread.status, 404);
+  assert.equal(thread.json.error.code, 'NOT_FOUND');
+
+  const db = JSON.parse(fs.readFileSync(path.join(dataDir, 'db.json'), 'utf8'));
+  assert.equal(db.threads.act_del_1, undefined, '线程消息应随卡从库里清理');
+  assert.equal(db.actions.some((item) => item.id === 'act_del_1'), false);
+  const subscription = db.pushSubscriptions.find((item) => item.endpoint === endpoint);
+  assert.ok(subscription, '推送订阅本身应保留');
+  assert.deepEqual(subscription.reminders, [], '该卡的推送提醒应被清理');
+});
+
+test('增量同步：since 只返回 updatedAt 更新的卡', async () => {
+  const beforeCreate = new Date().toISOString();
+  await sleep(20);
+
+  const created = await api(server.baseUrl, 'POST', '/api/actions', {
+    token: bob.token,
+    body: {
+      action: makeAction({
+        id: 'act_local_2',
+        title: '跑步搭子',
+        category: '运动游戏',
+        ownerId: 'ignored-should-be-overwritten',
+      }),
+    },
+  });
+  assert.equal(created.status, 201);
+  assert.equal(created.json.data.action.ownerId, bob.user.id);
+
+  const delta = await api(server.baseUrl, 'GET', `/api/actions?since=${encodeURIComponent(beforeCreate)}`);
+  assert.equal(delta.status, 200);
+  const ids = delta.json.data.actions.map((item) => item.id);
+  assert.deepEqual(ids, ['act_local_2']);
+  assert.ok(delta.json.data.actions[0].updatedAt > beforeCreate);
+
+  const all = await api(server.baseUrl, 'GET', '/api/actions');
+  assert.equal(all.json.data.actions.length, 2);
+  // 按 updatedAt 倒序
+  assert.equal(all.json.data.actions[0].id, 'act_local_2');
+});
+
+test('举报：真实入库并明确告知无人工审核', async () => {
+  const res = await api(server.baseUrl, 'POST', '/api/reports', {
+    token: carol.token,
+    body: {
+      target: 'act_local_1',
+      targetTitle: '去图书馆占座（改）',
+      reason: 'spam',
+      detail: '疑似广告',
+    },
+  });
+  assert.equal(res.status, 201);
+  const report = res.json.data.report;
+  assert.ok(report.id);
+  assert.ok(report.at);
+  assert.equal(report.reporterId, carol.user.id);
+  assert.equal(report.reason, 'spam');
+  assert.equal(report.note, '已记录，暂无人工审核流程');
+  assert.equal(res.json.data.note, '已记录，暂无人工审核流程');
+
+  const badReason = await api(server.baseUrl, 'POST', '/api/reports', {
+    token: carol.token,
+    body: { target: 'act_local_1', reason: 'whatever' },
+  });
+  assert.equal(badReason.status, 400);
+  assert.equal(badReason.json.error.code, 'INVALID_REASON');
+
+  const longDetail = await api(server.baseUrl, 'POST', '/api/reports', {
+    token: carol.token,
+    body: { target: 'act_local_1', reason: 'other', detail: '哈'.repeat(501) },
+  });
+  assert.equal(longDetail.status, 400);
+});
+
+test('信用分：初始 100，事件累加并 clamp 到 0~100', async () => {
+  const initial = await api(server.baseUrl, 'GET', '/api/me/credit', { token: bob.token });
+  assert.equal(initial.status, 200);
+  assert.equal(initial.json.data.score, 100);
+  assert.deepEqual(initial.json.data.events, []);
+
+  const completed = await api(server.baseUrl, 'POST', '/api/me/credit', {
+    token: bob.token,
+    body: { actionId: 'act_local_1', type: 'complete' },
+  });
+  assert.equal(completed.status, 201);
+  assert.equal(completed.json.data.event.delta, 2);
+  // 已经是 100 分，+2 后仍被 clamp 在 100
+  assert.equal(completed.json.data.score, 100);
+
+  await api(server.baseUrl, 'POST', '/api/me/credit', {
+    token: bob.token,
+    body: { actionId: 'act_local_1', type: 'late-cancel' },
+  });
+  const afterLate = await api(server.baseUrl, 'GET', '/api/me/credit', { token: bob.token });
+  assert.equal(afterLate.json.data.score, 90);
+  assert.equal(afterLate.json.data.events.length, 2);
+  assert.equal(afterLate.json.data.events[1].delta, -10);
+
+  // clamp 下限 0
+  for (let i = 0; i < 6; i += 1) {
+    await api(server.baseUrl, 'POST', '/api/me/credit', {
+      token: bob.token,
+      body: { actionId: 'act_local_1', type: 'no-show' },
+    });
+  }
+  const floored = await api(server.baseUrl, 'GET', '/api/me/credit', { token: bob.token });
+  assert.equal(floored.json.data.score, 0);
+
+  const badType = await api(server.baseUrl, 'POST', '/api/me/credit', {
+    token: bob.token,
+    body: { actionId: 'act_local_1', type: 'boost' },
+  });
+  assert.equal(badType.status, 400);
+  assert.equal(badType.json.error.code, 'INVALID_TYPE');
+});
+
+test('未知路由 404，方法不支持 405', async () => {
+  const notFound = await api(server.baseUrl, 'GET', '/api/nope');
+  assert.equal(notFound.status, 404);
+  assert.equal(notFound.json.ok, false);
+  assert.equal(notFound.json.error.code, 'NOT_FOUND');
+
+  const wrongMethod = await api(server.baseUrl, 'DELETE', '/api/health');
+  assert.equal(wrongMethod.status, 405);
+  assert.equal(wrongMethod.json.error.code, 'METHOD_NOT_ALLOWED');
+});
+
+test('数据真的落盘到 DATA_DIR/db.json（含 users/actions/tokens）', async () => {
+  const file = path.join(dataDir, 'db.json');
+  assert.ok(fs.existsSync(file), 'db.json 应已生成');
+  const db = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.ok(db.users.length >= 4, `users=${db.users.length}`);
+  assert.ok(db.actions.length >= 2, `actions=${db.actions.length} ids=${(db.actions || []).map((a) => a.id)}`);
+  assert.ok(Object.keys(db.tokens).length >= 4, `tokens=${Object.keys(db.tokens).length}`);
+  assert.ok(db.reports.length >= 1, `reports=${db.reports.length}`);
+  // 不存明文口令
+  const raw = fs.readFileSync(file, 'utf8');
+  assert.equal(raw.includes('pass123456'), false);
+  const passwordUsers = db.users.filter((user) => user.channel === 'password' || user.channel === 'email' || (!user.channel && user.hash));
+  assert.ok(passwordUsers.length >= 4);
+  assert.ok(passwordUsers.every((user) => typeof user.hash === 'string' && typeof user.salt === 'string'));
+  assert.ok(db.users.every((user) => user.password === undefined));
+  assert.ok(db.phoneChallenges && typeof db.phoneChallenges === 'object');
+
+  // meta 与快照兜底
+  assert.equal(typeof db.meta.instanceId, 'string');
+  assert.ok(db.meta.instanceId.length > 0);
+  assert.equal(typeof db.meta.createdAt, 'string');
+  assert.equal(typeof db.meta.bootedAt, 'string');
+  const snapshotFile = path.join(dataDir, 'db.snapshot.json');
+  assert.ok(fs.existsSync(snapshotFile), 'db.snapshot.json 应随落盘生成');
+  const snapshot = JSON.parse(fs.readFileSync(snapshotFile, 'utf8'));
+  assert.equal(snapshot.meta.instanceId, db.meta.instanceId);
+  assert.equal(snapshot.actions.length, db.actions.length);
+});
+
+test('db.json 损坏时重建空库并备份坏文件，进程不崩', async () => {
+  const brokenDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tonglu-corrupt-'));
+  fs.writeFileSync(path.join(brokenDir, 'db.json'), '{"users": [oops', 'utf8');
+
+  const broken = await startServer(brokenDir);
+  try {
+    const health = await api(broken.baseUrl, 'GET', '/api/health');
+    assert.equal(health.status, 200);
+    assert.equal(health.json.data.users, 0);
+    assert.equal(health.json.data.actions, 0);
+
+    const files = fs.readdirSync(brokenDir);
+    assert.ok(
+      files.some((name) => name.startsWith('db.json.corrupt-')),
+      `应生成 .corrupt-* 备份，实际：${files.join(', ')}`,
+    );
+    assert.ok(files.includes('db.json'), '应重建 db.json');
+
+    const rebuilt = JSON.parse(fs.readFileSync(path.join(brokenDir, 'db.json'), 'utf8'));
+    assert.deepEqual(rebuilt.users, []);
+  } finally {
+    await broken.stop();
+    fs.rmSync(brokenDir, { recursive: true, force: true });
+  }
+});
+
+test('health 带回 instanceId / createdAt / bootedAt / snapshotAt，且多次请求一致', async () => {
+  const first = await api(server.baseUrl, 'GET', '/api/health');
+  const second = await api(server.baseUrl, 'GET', '/api/health');
+  assert.equal(first.status, 200);
+
+  const a = first.json.data;
+  const b = second.json.data;
+  assert.equal(typeof a.instanceId, 'string');
+  assert.ok(a.instanceId.length > 0, 'instanceId 不能为空');
+  assert.equal(a.instanceId, b.instanceId, '同一进程内 instanceId 必须稳定');
+  assert.equal(typeof a.createdAt, 'string');
+  assert.equal(typeof a.bootedAt, 'string');
+  assert.equal(typeof a.snapshotAt, 'string');
+  assert.equal(typeof a.actions, 'number');
+  assert.equal(typeof a.users, 'number');
+
+  const db = JSON.parse(fs.readFileSync(path.join(dataDir, 'db.json'), 'utf8'));
+  assert.equal(db.meta.instanceId, a.instanceId);
+  assert.equal(db.meta.createdAt, a.createdAt);
+  assert.equal(db.meta.bootedAt, a.bootedAt);
+});
+
+test('未配置 EXPORT_KEY：export / restore 一律 403 EXPORT_DISABLED', async () => {
+  const denied = await api(server.baseUrl, 'GET', '/api/export');
+  assert.equal(denied.status, 403);
+  assert.equal(denied.json.ok, false);
+  assert.equal(denied.json.error.code, 'EXPORT_DISABLED');
+
+  const deniedRestore = await api(server.baseUrl, 'POST', '/api/restore', { body: { actions: [] } });
+  assert.equal(deniedRestore.status, 403);
+  assert.equal(deniedRestore.json.error.code, 'EXPORT_DISABLED');
+
+  // 未配置时，即使瞎猜一个 key 也不放行
+  const hacked = await api(server.baseUrl, 'GET', '/api/export', {
+    headers: { 'x-export-key': 'whatever' },
+  });
+  assert.equal(hacked.status, 403);
+  assert.equal(hacked.json.error.code, 'EXPORT_DISABLED');
+});
+
+test('配置 EXPORT_KEY 后：导出不含 users/口令字段，恢复为合并式且幂等', async () => {
+  const dir = makeTempDataDir();
+  const key = 'test-export-key';
+  const srv = await startServer(dir, { EXPORT_KEY: key });
+  const call = (method, pathname, options) => api(srv.baseUrl, method, pathname, options);
+  const asAdmin = (options = {}) => ({ ...options, headers: { 'x-export-key': key } });
+
+  try {
+    // key 不对 → 403 FORBIDDEN（区别于未配置时的 EXPORT_DISABLED）
+    const wrongKey = await call('GET', '/api/export', { headers: { 'x-export-key': 'nope' } });
+    assert.equal(wrongKey.status, 403);
+    assert.equal(wrongKey.json.error.code, 'FORBIDDEN');
+
+    const reg = await call('POST', '/api/auth/register', {
+      body: { username: 'admin_user', password: 'pass123456' },
+    });
+    assert.equal(reg.status, 201);
+    const knownUserId = reg.json.data.user.id;
+    const token = reg.json.data.token;
+
+    const created = await call('POST', '/api/actions', {
+      token,
+      body: { action: makeAction({ id: 'card_live' }) },
+    });
+    assert.equal(created.status, 201);
+    const liveAction = created.json.data.action;
+
+    await call('POST', '/api/me/credit', { token, body: { actionId: 'card_live', type: 'late-cancel' } });
+    await call('POST', '/api/reports', {
+      token,
+      body: { target: 'card_live', targetTitle: '图书馆自习', reason: 'spam', detail: '疑似广告' },
+    });
+
+    // ==== 导出 ====
+    const exported = await call('GET', '/api/export', asAdmin());
+    assert.equal(exported.status, 200);
+    const dump = exported.json.data;
+    assert.equal(dump.version, 1);
+    assert.equal(typeof dump.exportedAt, 'string');
+    assert.equal(typeof dump.instanceId, 'string');
+    assert.ok(Array.isArray(dump.actions));
+    assert.ok(Array.isArray(dump.reports));
+    assert.ok(Array.isArray(dump.creditEvents));
+    assert.equal(dump.creditEvents.length, 1);
+    assert.equal(dump.reports.length, 1);
+    // 绝不导出用户表 / 口令 / token
+    assert.equal(exported.text.includes('"users"'), false);
+    assert.equal(exported.text.includes('"hash"'), false);
+    assert.equal(exported.text.includes('"salt"'), false);
+    assert.equal(exported.text.includes('"tokens"'), false);
+    assert.equal(exported.text.includes(token), false);
+    assert.equal(exported.text.includes('pass123456'), false);
+
+    // ==== 合并式恢复：同 id 但 updatedAt 更旧 → 保留现有 ====
+    const older = await call(
+      'POST',
+      '/api/restore',
+      asAdmin({
+        body: { actions: [{ ...liveAction, title: '旧备份标题', updatedAt: '2020-01-01T00:00:00.000Z' }] },
+      }),
+    );
+    assert.equal(older.status, 200);
+    assert.deepEqual(older.json.data.restored, { actions: 0, reports: 0, creditEvents: 0 });
+    assert.equal(older.json.data.skipped, 1);
+    assert.equal(older.json.data.skippedDetail.actions, 1);
+
+    // ==== 同 id 但 updatedAt 更新 → 用备份覆盖 ====
+    const newer = await call(
+      'POST',
+      '/api/restore',
+      asAdmin({ body: { actions: [{ ...liveAction, title: '备份自己的标题', updatedAt: '2030-01-01T00:00:00.000Z' }] } }),
+    );
+    assert.equal(newer.status, 200);
+    assert.equal(newer.json.data.restored.actions, 1);
+    assert.equal(newer.json.data.skipped, 0);
+
+    let listed = await call('GET', '/api/actions');
+    assert.equal(listed.json.data.actions.filter((item) => item.id === 'card_live').length, 1, '不能重复插入');
+    assert.equal(
+      listed.json.data.actions.find((item) => item.id === 'card_live').title,
+      '备份自己的标题',
+    );
+
+    // ==== 未知 ownerId：置空 + 保留 host；已知 ownerId：保留 ====
+    const orphan = await call(
+      'POST',
+      '/api/restore',
+      asAdmin({
+        body: {
+          actions: [
+            {
+              id: 'card_orphan',
+              title: '历史卡片',
+              ownerId: 'u_gone_forever',
+              host: { name: '老王', initials: '王', meta: '大三 · 历史学院' },
+              total: 3,
+              current: 1,
+              updatedAt: '2026-03-01T00:00:00.000Z',
+            },
+            {
+              id: 'card_known_owner',
+              title: '有主卡片',
+              ownerId: knownUserId,
+              host: { name: 'admin_user', initials: 'A', meta: '' },
+              total: 2,
+              current: 1,
+              updatedAt: '2026-03-02T00:00:00.000Z',
+            },
+          ],
+        },
+      }),
+    );
+    assert.equal(orphan.status, 200);
+    assert.equal(orphan.json.data.restored.actions, 2);
+
+    listed = await call('GET', '/api/actions');
+    const orphanCard = listed.json.data.actions.find((item) => item.id === 'card_orphan');
+    assert.equal(orphanCard.ownerId, null, '未知 ownerId 应被置空');
+    assert.equal(orphanCard.host.name, '老王', 'host 信息要保留');
+    const knownOwnerCard = listed.json.data.actions.find((item) => item.id === 'card_known_owner');
+    assert.equal(knownOwnerCard.ownerId, knownUserId, '已知 ownerId 应保留');
+
+    // ==== 信用事件：delta 按类型重算，未知用户跳过，重复事件幂等 ====
+    const creditRestore = await call(
+      'POST',
+      '/api/restore',
+      asAdmin({
+        body: {
+          creditEvents: [
+            // 故意传 delta: 999，服务端应忽略并按 complete 重算成 +2
+            {
+              id: 'ce_1',
+              userId: knownUserId,
+              actionId: 'card_live',
+              type: 'complete',
+              delta: 999,
+              at: '2030-01-01T00:00:00.000Z',
+            },
+            {
+              id: 'ce_2',
+              userId: 'u_gone_forever',
+              actionId: 'x',
+              type: 'complete',
+              delta: 2,
+              at: '2026-01-02T00:00:00.000Z',
+            },
+          ],
+        },
+      }),
+    );
+    assert.equal(creditRestore.status, 200);
+    assert.equal(creditRestore.json.data.restored.creditEvents, 1);
+    assert.equal(creditRestore.json.data.skippedDetail.creditEvents, 1);
+
+    const credit = await call('GET', '/api/me/credit', { token });
+    // 在线 late-cancel 后是 90，再补一条 complete(+2) → 92
+    assert.equal(credit.json.data.score, 92);
+    assert.equal(credit.json.data.events.length, 2);
+    assert.equal(credit.json.data.events.find((e) => e.id === 'ce_1').delta, 2);
+
+    const creditAgain = await call(
+      'POST',
+      '/api/restore',
+      asAdmin({
+        body: {
+          creditEvents: [
+            { id: 'ce_1', userId: knownUserId, type: 'complete', at: '2030-01-01T00:00:00.000Z' },
+          ],
+        },
+      }),
+    );
+    assert.equal(creditAgain.json.data.restored.creditEvents, 0);
+    assert.equal(creditAgain.json.data.skipped, 1);
+
+    // ==== 举报：按 id 去重 ====
+    const reportRestore = await call(
+      'POST',
+      '/api/restore',
+      asAdmin({ body: { reports: [dump.reports[0], { ...dump.reports[0], id: 'r_restored_new' }] } }),
+    );
+    assert.equal(reportRestore.json.data.restored.reports, 1);
+    assert.equal(reportRestore.json.data.skippedDetail.reports, 1);
+
+    // ==== 空 body → 400 ====
+    const invalid = await call('POST', '/api/restore', asAdmin({ body: {} }));
+    assert.equal(invalid.status, 400);
+    assert.equal(invalid.json.error.code, 'INVALID_BODY');
+  } finally {
+    await srv.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('db.json 缺失但 db.snapshot.json 存在 → 自动从快照恢复并写回', async () => {
+  const dir = makeTempDataDir();
+  const snapshotDb = {
+    version: 1,
+    meta: {
+      instanceId: 'inst_from_snapshot',
+      createdAt: '2026-05-01T00:00:00.000Z',
+      bootedAt: '2026-05-02T00:00:00.000Z',
+    },
+    users: [
+      { id: 'u_snap', username: 'snap_user', salt: 'aabb', hash: 'ccdd', createdAt: '2026-05-01T00:00:00.000Z' },
+    ],
+    tokens: {},
+    actions: [
+      {
+        id: 'snap_card',
+        serverId: 'a_snap',
+        ownerId: 'u_snap',
+        title: '快照里的卡',
+        total: 2,
+        current: 1,
+        participants: [],
+        createdAt: '2026-05-01T00:00:00.000Z',
+        updatedAt: '2026-05-01T00:00:00.000Z',
+      },
+    ],
+    threads: {},
+    reports: [],
+    credit: {},
+  };
+  fs.writeFileSync(path.join(dir, 'db.snapshot.json'), JSON.stringify(snapshotDb), 'utf8');
+
+  const srv = await startServer(dir);
+  try {
+    const health = await api(srv.baseUrl, 'GET', '/api/health');
+    assert.equal(health.status, 200);
+    assert.equal(health.json.data.users, 1);
+    assert.equal(health.json.data.actions, 1);
+    assert.equal(health.json.data.instanceId, 'inst_from_snapshot', 'instanceId 沿用快照里的');
+    assert.equal(health.json.data.createdAt, '2026-05-01T00:00:00.000Z');
+    assert.notEqual(health.json.data.bootedAt, '2026-05-02T00:00:00.000Z', 'bootedAt 应刷新为本次启动');
+    assert.equal(typeof health.json.data.snapshotAt, 'string');
+
+    const written = JSON.parse(fs.readFileSync(path.join(dir, 'db.json'), 'utf8'));
+    assert.equal(written.meta.instanceId, 'inst_from_snapshot');
+    assert.equal(written.actions.length, 1);
+    assert.equal(written.actions[0].id, 'snap_card');
+  } finally {
+    await srv.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('db.json 损坏但快照可用 → 从快照救回，而不是直接清空', async () => {
+  const dir = makeTempDataDir();
+  fs.writeFileSync(path.join(dir, 'db.json'), '{"users": [oops', 'utf8');
+  fs.writeFileSync(
+    path.join(dir, 'db.snapshot.json'),
+    JSON.stringify({
+      version: 1,
+      meta: { instanceId: 'inst_rescued', createdAt: '2026-04-01T00:00:00.000Z', bootedAt: '2026-04-01T00:00:00.000Z' },
+      users: [{ id: 'u_r', username: 'rescued_user', salt: 'aa', hash: 'bb', createdAt: '2026-04-01T00:00:00.000Z' }],
+      tokens: {},
+      actions: [],
+      threads: {},
+      reports: [],
+      credit: {},
+    }),
+    'utf8',
+  );
+
+  const srv = await startServer(dir);
+  try {
+    const health = await api(srv.baseUrl, 'GET', '/api/health');
+    assert.equal(health.json.data.users, 1);
+    assert.equal(health.json.data.instanceId, 'inst_rescued');
+    assert.ok(
+      fs.readdirSync(dir).some((name) => name.startsWith('db.json.corrupt-')),
+      '坏文件仍要留备份',
+    );
+    const written = JSON.parse(fs.readFileSync(path.join(dir, 'db.json'), 'utf8'));
+    assert.equal(written.users.length, 1);
+  } finally {
+    await srv.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

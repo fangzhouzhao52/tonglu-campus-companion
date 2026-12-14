@@ -1,0 +1,149 @@
+/* 小助手：一句话生成行动卡草稿 */
+.assistant-card {
+  margin-top: 22px;
+  padding: 18px 20px 16px;
+  border: 1px solid rgba(28, 28, 26, 0.14);
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(6px);
+}
+
+.assistant-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.assistant-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #1c1c1a;
+  color: #f4f2ec;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+}
+
+.assistant-note {
+  font-size: 13px;
+  color: rgba(28, 28, 26, 0.6);
+}
+
+.assistant-input-row {
+  display: flex;
+  gap: 10px;
+}
+
+.assistant-input {
+  flex: 1;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid rgba(28, 28, 26, 0.18);
+  border-radius: 12px;
+  background: #fff;
+  font-size: 14px;
+  color: #1c1c1a;
+}
+
+.assistant-input:focus {
+  outline: 2px solid rgba(28, 28, 26, 0.28);
+  outline-offset: 1px;
+}
+
+.assistant-submit {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.assistant-submit:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.assistant-examples {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+
+.assistant-chip {
+  padding: 6px 11px;
+  border: 1px dashed rgba(28, 28, 26, 0.26);
+  border-radius: 999px;
+  background: transparent;
+  font-size: 12px;
+  color: rgba(28, 28, 26, 0.72);
+  cursor: pointer;
+}
+
+.assistant-chip:hover {
+  border-style: solid;
+  background: rgba(28, 28, 26, 0.05);
+}
+
+.assistant-result {
+  margin-top: 14px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: #f6f4ee;
+  border: 1px solid rgba(28, 28, 26, 0.1);
+}
+
+.assistant-result-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.assistant-result-head strong {
+  font-size: 15px;
+}
+
+.assistant-result-head span {
+  font-size: 12px;
+  color: rgba(28, 28, 26, 0.6);
+}
+
+.assistant-notes {
+  margin: 10px 0 0;
+  padding-left: 18px;
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: rgba(28, 28, 26, 0.72);
+}
+
+.assistant-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+
+.assistant-disclaimer {
+  font-size: 11.5px;
+  color: rgba(28, 28, 26, 0.5);
+  max-width: 360px;
+  line-height: 1.6;
+}
+
+@media (max-width: 640px) {
+  .assistant-card {
+    padding: 14px 14px 12px;
+  }
+  .assistant-input-row {
+    flex-direction: column;
+  }
+  .assistant-submit {
+    width: 100%;
+    justify-content: center;
+  }
+  .assistant-disclaimer {
+    max-width: none;
+  }
+}

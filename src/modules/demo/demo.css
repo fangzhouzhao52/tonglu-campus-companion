@@ -1,0 +1,176 @@
+/* 评委演示模块：复用 styles.css 的 :root 变量与 .button，只补充 .demo- 前缀的类。 */
+
+.demo-panel {
+  padding: 22px 24px 20px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background:
+    radial-gradient(circle at 100% 0%, rgba(220, 233, 237, 0.35), transparent 15rem),
+    var(--paper);
+  color: var(--ink);
+}
+
+.demo-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.demo-head-text {
+  max-width: 560px;
+}
+
+.demo-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+
+.demo-eyebrow::before {
+  content: '';
+  width: 16px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--orange);
+}
+
+.demo-head h2 {
+  margin: 8px 0 0;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+.demo-head p {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.85;
+}
+
+.demo-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.demo-status::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.demo-status-idle {
+  color: var(--muted);
+  border-color: var(--line);
+  background: #f2f3ec;
+}
+
+.demo-status-ok {
+  color: #1e5236;
+  border-color: rgba(23, 59, 50, 0.22);
+  background: var(--lime);
+}
+
+.demo-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.demo-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fbfcf8;
+}
+
+.demo-item strong {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.demo-item span {
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.7;
+}
+
+.demo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.demo-actions .button {
+  min-height: 44px;
+  padding: 0 18px;
+  font-size: 13px;
+}
+
+.demo-hint {
+  margin: 12px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.8;
+}
+
+.demo-alert {
+  display: block;
+  margin: 12px 0 0;
+  padding: 11px 13px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  font-size: 12px;
+  line-height: 1.8;
+}
+
+.demo-alert-ok {
+  color: #1e5236;
+  border-color: rgba(23, 59, 50, 0.2);
+  background: rgba(220, 236, 159, 0.28);
+}
+
+.demo-alert-error {
+  color: var(--orange-dark);
+  border-color: #f0cbbd;
+  background: #fbeee8;
+}
+
+@media (max-width: 720px) {
+  .demo-panel {
+    padding: 20px 16px 16px;
+  }
+
+  .demo-list {
+    grid-template-columns: 1fr;
+  }
+
+  .demo-actions .button {
+    width: 100%;
+  }
+}

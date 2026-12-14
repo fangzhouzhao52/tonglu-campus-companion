@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="同路应用图标（可裁切）">
+  <rect width="512" height="512" fill="#173f32" />
+  <g>
+    <path d="M144 336c0-56 64-64 96-40s96 8 96-48-64-64-96-40-96-8-96-64" fill="none" stroke="#dcec9f" stroke-width="32" stroke-linecap="round" />
+    <circle cx="144" cy="144" r="32" fill="#ed7953" />
+    <circle cx="336" cy="360" r="32" fill="#dcec9f" />
+  </g>
+</svg>

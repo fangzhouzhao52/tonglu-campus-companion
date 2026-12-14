@@ -1,0 +1,53 @@
+{
+  "name": "同路·校园同行",
+  "short_name": "同路",
+  "description": "同路——以共同目标为起点的校园搭子平台，让知道到做到，只差一个同路的人。",
+  "lang": "zh-CN",
+  "dir": "ltr",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f6f4ee",
+  "theme_color": "#173f32",
+  "categories": ["social", "education", "lifestyle"],
+  "icons": [
+    {
+      "src": "/icons/pwa-64x64.png",
+      "sizes": "64x64",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/maskable-icon-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "发起同行",
+      "short_name": "发起",
+      "url": "/#publish"
+    },
+    {
+      "name": "活动广场",
+      "short_name": "活动",
+      "url": "/#events"
+    }
+  ]
+}
