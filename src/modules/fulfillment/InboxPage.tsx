@@ -25,7 +25,7 @@ const TABS: { key: Tab; label: string }[] = [
   { key: 'credit', label: '信用分' },
 ];
 
-export function InboxPage({ actions, onBack, onToast }: { actions: FulfillAction[]; onBack: () => void; onToast: (msg: string) => void }) {
+export function InboxPage({ actions, onBack, onHome, onPublish, onToast }: { actions: FulfillAction[]; onBack: () => void; onHome: () => void; onPublish: () => void; onToast: (msg: string) => void }) {
   const [tab, setTab] = useState<Tab>('todo');
   const [state, setState] = useState(() => loadFulfillment());
   const [now, setNow] = useState(() => new Date());
@@ -253,6 +253,7 @@ export function InboxPage({ actions, onBack, onToast }: { actions: FulfillAction
               <CalendarClock size={26} />
               <h3>现在没有待处理的同路</h3>
               <p>只有「未完成、并且开始时间还没到」的行动会出现在这里。本原型没有服务端，不会有人替你确认到场。</p>
+              <button type="button" className="button button-primary" onClick={onHome}>去广场看看</button>
             </div>
           )}
         </div>
@@ -317,6 +318,7 @@ export function InboxPage({ actions, onBack, onToast }: { actions: FulfillAction
               <MessageSquare size={26} />
               <h3>还没有消息</h3>
               <p>你发起的同路还没有人回复——本原型不会真实撮合，也没有消息服务器。改期、取消、爽约的操作记录会出现在这里。</p>
+              <button type="button" className="button button-ghost" onClick={onPublish}>发起一次同路</button>
             </div>
           )}
         </div>

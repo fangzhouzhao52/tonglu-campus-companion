@@ -200,7 +200,13 @@ export function ThreadPanel({
         </div>
       )}
 
-      {phase === 'checking' && <p className="thread-hint">正在确认你是不是这条线程的参与者…</p>}
+      {phase === 'checking' && (
+        <div className="thread-skeleton" role="status" aria-label="正在确认这条线程的参与者并加载消息">
+          <span aria-hidden="true" />
+          <span aria-hidden="true" />
+          <span aria-hidden="true" />
+        </div>
+      )}
 
       {phase === 'broken' && (
         <div className="thread-notice error">

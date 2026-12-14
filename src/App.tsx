@@ -1967,8 +1967,8 @@ export default function App() {
         {view === 'publish' && <PublishPage key={typeof publishInput === 'string' ? publishInput || 'blank' : publishInput.id} initialInput={publishInput} onCancel={goHome} onPublish={publishAction} />}
         {view === 'detail' && selectedAction && <DetailPage key={selectedAction.id} action={selectedAction} onBack={goHome} onJoin={() => setJoinOpen(true)} onCopy={copyLink} copied={copied} onComplete={completeMeet} onSaveReport={saveReport} onCancelJoin={cancelJoin} onCopyReport={copyReport} onPatch={(patch) => patchAction(selectedAction.id, patch)} onReport={() => setReportTarget(selectedAction)} onToast={setToast} />}
         {view === 'me' && <MePage actions={actions} onOpen={goDetail} onHome={goHome} onPublish={() => goPublish()} onInbox={goInbox} onTrust={goTrust} onEvents={goEvents} onToast={setToast} />}
-        {view === 'inbox' && <InboxPage actions={actions} onBack={goMe} onToast={setToast} />}
-        {view === 'trust' && <TrustCenterPage onBack={goMe} onToast={setToast} />}
+        {view === 'inbox' && <InboxPage actions={actions} onBack={goMe} onHome={goHome} onPublish={() => goPublish()} onToast={setToast} />}
+        {view === 'trust' && <TrustCenterPage onBack={goMe} onHome={goHome} onToast={setToast} />}
       {view === 'about' && <AboutPage onHome={goHome} onPublish={() => goPublish()} />}
         {view === 'events' && <EventsPage onOpenEvent={goEvent} onPublish={goPublish} onToast={setToast} />}
         {view === 'event' && <EventDetailPage key={selectedEvent.id} template={selectedEvent} onBack={goEvents} onPublish={goPublish} onToast={setToast} />}

@@ -308,6 +308,37 @@
   line-height: 1.8;
 }
 
+/* 首次加载骨架屏：形状贴近消息气泡，左中右错落 */
+.thread-skeleton {
+  display: grid;
+  gap: 12px;
+}
+
+.thread-skeleton span {
+  display: block;
+  height: 56px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: linear-gradient(100deg, #eef1e8 18%, #f8f9f3 44%, #eef1e8 70%);
+  background-size: 220% 100%;
+  animation: thread-shimmer 1.4s linear infinite;
+}
+
+.thread-skeleton span:nth-child(1) { width: 72%; }
+.thread-skeleton span:nth-child(2) { width: 88%; margin-left: auto; }
+.thread-skeleton span:nth-child(3) { width: 60%; }
+
+@keyframes thread-shimmer {
+  from { background-position: 120% 0; }
+  to { background-position: -60% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .thread-skeleton span {
+    animation: none;
+  }
+}
+
 .thread-composer {
   display: flex;
   flex-direction: column;

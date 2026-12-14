@@ -7628,3 +7628,75 @@ body {
   .tonglu-index small { display: none; }
   .card-footer { flex-wrap: wrap; gap: 8px; }
 }
+
+/* ===== R2 交互审美五件套（外部调研驱动：GitLab/Atlassian 空状态、NN/g 骨架屏、微交互按压反馈） ===== */
+
+/* ① 全局按压反馈：可点元素按下时轻微缩放，松手回弹 */
+.button:not(:disabled):active {
+  transform: translateY(0) scale(0.97);
+  transition-duration: 80ms;
+}
+
+.action-card:active {
+  transform: translateY(-1px) scale(0.985);
+  transition-duration: 80ms;
+}
+
+.category-filters button,
+.mobile-nav button,
+.fl-tab,
+.fl-back {
+  transition: transform 120ms ease;
+}
+
+.category-filters button:active,
+.mobile-nav button:active,
+.fl-tab:active,
+.fl-back:active {
+  transform: scale(0.94);
+}
+
+/* ② 行动卡进场 stagger：广场列表逐项浮现 */
+@keyframes card-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.action-grid .action-card {
+  animation: card-in 380ms cubic-bezier(0.22, 0.61, 0.36, 1) backwards;
+}
+
+.action-grid .action-card:nth-child(1) { animation-delay: 0ms; }
+.action-grid .action-card:nth-child(2) { animation-delay: 45ms; }
+.action-grid .action-card:nth-child(3) { animation-delay: 90ms; }
+.action-grid .action-card:nth-child(4) { animation-delay: 135ms; }
+.action-grid .action-card:nth-child(5) { animation-delay: 180ms; }
+.action-grid .action-card:nth-child(6) { animation-delay: 225ms; }
+.action-grid .action-card:nth-child(7) { animation-delay: 270ms; }
+.action-grid .action-card:nth-child(n + 8) { animation-delay: 315ms; }
+
+/* ③ 同页多区块进场错峰（视图切换过渡复用已有 app-page-in，这里补层次感） */
+main > section:nth-of-type(2) {
+  animation-delay: 50ms;
+}
+
+main > section:nth-of-type(3) {
+  animation-delay: 100ms;
+}
+
+main > section:nth-of-type(4) {
+  animation-delay: 150ms;
+}
+
+/* 进场动画在 reduced-motion 下关闭，避免 backwards 填充期间内容不可见 */
+@media (prefers-reduced-motion: reduce) {
+  .action-grid .action-card {
+    animation: none;
+  }
+}

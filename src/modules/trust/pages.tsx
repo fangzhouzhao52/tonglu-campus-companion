@@ -35,7 +35,7 @@ function dateStamp(date = new Date()): string {
 
 type Tone = 'ok' | 'error';
 
-export function TrustCenterPage({ onBack, onToast }: { onBack: () => void; onToast: (msg: string) => void }) {
+export function TrustCenterPage({ onBack, onHome, onToast }: { onBack: () => void; onHome: () => void; onToast: (msg: string) => void }) {
   const [snapshot, setSnapshot] = useState<TrustSnapshot>(() => loadTrust());
   const [code, setCode] = useState('');
   const [verifying, setVerifying] = useState(false);
@@ -250,7 +250,10 @@ export function TrustCenterPage({ onBack, onToast }: { onBack: () => void; onToa
             ))}
           </ul>
         ) : (
-          <p className="trust-empty">还没有举报记录。在行动卡里遇到风险内容时，可以使用举报入口。</p>
+          <div className="trust-empty">
+            还没有举报记录。在行动卡里遇到风险内容时，可以使用举报入口。
+            <button type="button" className="button button-ghost" onClick={onHome}>去广场看看</button>
+          </div>
         )}
       </section>
 

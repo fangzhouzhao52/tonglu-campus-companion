@@ -325,6 +325,10 @@
   text-align: center;
 }
 
+.trust-empty .button {
+  margin-top: 10px;
+}
+
 .trust-data-actions {
   display: flex;
   flex-wrap: wrap;
