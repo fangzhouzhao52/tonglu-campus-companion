@@ -579,12 +579,37 @@ function HomePage({
   const [idea, setIdea] = useState('');
   const [assistOpen, setAssistOpen] = useState(false);
   const [nearbyOpen, setNearbyOpen] = useState(false);
+  const [sortBy, setSortBy] = useState<'latest' | 'index' | 'progress' | 'urgent'>('latest');
   const filtered = useMemo(() => actions.filter((action) => {
     const categoryMatch = category === '全部' || action.category === category;
     const keyword = search.trim().toLowerCase();
     const searchMatch = !keyword || `${action.title}${action.description}${action.location}${action.tags.join('')}`.toLowerCase().includes(keyword);
     return categoryMatch && searchMatch;
   }), [actions, category, search]);
+  const sorted = useMemo(() => {
+    const now = new Date();
+    return [...filtered].sort((a, b) => {
+      switch (sortBy) {
+        case 'index': {
+          const ia = tongluIndex(a, now).score;
+          const ib = tongluIndex(b, now).score;
+          return ib - ia || b.date.localeCompare(a.date);
+        }
+        case 'progress': {
+          const pa = a.current / a.total;
+          const pb = b.current / b.total;
+          return pb - pa || b.date.localeCompare(a.date);
+        }
+        case 'urgent': {
+          const da = new Date(`${a.date}T${a.time || '23:59'}:00`).getTime();
+          const db = new Date(`${b.date}T${b.time || '23:59'}:00`).getTime();
+          return da - db;
+        }
+        default: // latest
+          return b.date.localeCompare(a.date) || (b.time || '').localeCompare(a.time || '');
+      }
+    });
+  }, [filtered, sortBy]);
   const routeActions = useMemo(() => actions.slice(0, 3), [actions]);
   const [routeIndex, setRouteIndex] = useState(0);
   const reduceMotion = useMemo(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches, []);
@@ -670,13 +695,22 @@ function HomePage({
               <button key={item} className={category === item ? 'active' : ''} onClick={() => setCategory(item)} aria-pressed={category === item}>{item}</button>
             ))}
           </div>
+          <div className="sort-selector">
+            <MapIcon size={14} />
+            <select value={sortBy} onChange={(e) => setSortBy(e.target.value as typeof sortBy)} aria-label="排序方式">
+              <option value="latest">最新发布</option>
+              <option value="index">同路指数优先</option>
+              <option value="progress">成团进度优先</option>
+              <option value="urgent">时间最紧迫</option>
+            </select>
+          </div>
           <label className="search-box"><Search size={18} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="搜目标或地点" aria-label="搜索行动卡" />{search && <button onClick={() => setSearch('')} aria-label="清空搜索" type="button"><X size={15} /></button>}</label>
         </div>
 
         <div className="square-layout">
           <div>
-            {filtered.length ? (
-              <div className="action-grid">{filtered.map((action) => <ActionCard key={action.id} action={action} onOpen={onOpen} />)}</div>
+            {sorted.length ? (
+              <div className="action-grid">{sorted.map((action) => <ActionCard key={action.id} action={action} onOpen={onOpen} />)}</div>
             ) : (
               <div className="empty-state"><Search size={30} /><h3>还没找到这张行动卡</h3><p>换个关键词，或者成为第一个发起的人。</p><button className="button button-primary" onClick={() => onPublish(search)}>发起这次同路</button></div>
             )}
