@@ -924,6 +924,58 @@ a {
   color: #8c9890;
 }
 
+/* —— 卡面成团进度行 —— */
+.card-progress-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.45rem 0 0.25rem;
+  border-top: 1px dashed var(--line);
+  color: var(--muted);
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+.progress-seats {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  flex: 1;
+  min-width: 0;
+}
+.progress-seats > span:last-child {
+  white-space: nowrap;
+}
+.progress-bar {
+  display: inline-block;
+  position: relative;
+  width: 4rem;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--line);
+  flex-shrink: 0;
+  overflow: hidden;
+}
+.progress-bar > i {
+  position: absolute;
+  inset: 0;
+  width: 0;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--orange);
+  transition: width 400ms cubic-bezier(0.25, 1, 0.4, 1);
+  display: block;
+}
+.progress-deadline {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.action-card.status-closed .card-progress-row,
+.action-card.status-cancelled .card-progress-row {
+  display: none;
+}
+
 .card-footer {
   display: flex;
   align-items: center;
@@ -7093,6 +7145,69 @@ main > section {
   --orange: #2f7d5b;
   --orange-dark: #1e5c44;
   --lime: #e6efc9;
+  /* 排版用衬线：行动战报标题、"我的同路"日期数字 */
+  --serif: 'Noto Serif SC', 'Source Han Serif', Georgia, serif;
+}
+
+/* ——— 暗色模式 ———
+   只覆盖 CSS 变量，不逐个改组件类名；硬编码 rgba 在少数装饰处保持原样。 */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ink: #e8efe9;
+    --ink-soft: #b8c8be;
+    --muted: #7e8d84;
+    --paper: #1a241f;
+    --canvas: #0f1613;
+    --line: #2a342e;
+    --orange: #4fae86;
+    --orange-dark: #3d8e6c;
+    --lime: #8fb85a;
+    --peach: #8b5a3c;
+    --blue: #2e4a54;
+    --lavender: #4a3d5c;
+    --accent-soft: #1f2a24;
+  }
+  body {
+    background: radial-gradient(circle at 6% 0%, rgba(79, 174, 134, 0.10), transparent 23rem), var(--canvas);
+  }
+  .site-header {
+    background: rgba(15, 22, 19, 0.88);
+    border-bottom-color: #222c27;
+  }
+  .action-card:hover,
+  .my-action:hover,
+  .lab-mini-card:hover {
+    border-color: #3a443e;
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.25);
+  }
+  .button-primary {
+    background: var(--orange);
+    color: #0f1613;
+  }
+  .button-primary:not(:disabled):hover {
+    background: #6bc29a;
+  }
+  .action-card,
+  .template-card,
+  .form-paper,
+  .join-panel,
+  .event-panel,
+  .flagship-card,
+  .event-aside-card,
+  .me-hero,
+  .publish-preview,
+  .modal {
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  }
+  .route-live,
+  .modal-backdrop {
+    background: rgba(0, 0, 0, 0.72);
+  }
+  .detail-hero,
+  .me-hero,
+  .publish-preview {
+    color: var(--ink);
+  }
 }
 
 body {

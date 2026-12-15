@@ -486,6 +486,17 @@ function JobFacts({ job }: { job: JobDetails }) {
   );
 }
 
+/** 把 YYYY-MM-DD 转成「今天 14:30」「明天 14:30」「周五 14:30」这种自然语言。 */
+function formatDeadline(dateStr: string, timeStr: string, now: Date = new Date()): string {
+  const target = new Date(`${dateStr}T${timeStr || '23:59'}:00`);
+  const diffDays = Math.round((target.setHours(0, 0, 0, 0) - new Date(now.toDateString()).getTime()) / 86_400_000);
+  const time = timeStr || '';
+  const weekLabels = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+  const weekDay = weekLabels[new Date(`${dateStr}T00:00:00`).getDay()];
+  const prefix = diffDays === 0 ? '今天' : diffDays === 1 ? '明天' : diffDays <= 6 ? weekDay : `${diffDays} 天后`;
+  return `${prefix} ${time} 截止`;
+}
+
 function ActionCard({ action, onOpen }: { action: ActionItem; onOpen: (id: string) => void }) {
   const status = actionStatus(action);
   const badge = action.joinStatus === 'host' && status !== 'closed' ? '我发起的' : statusLabel(action);
@@ -493,6 +504,7 @@ function ActionCard({ action, onOpen }: { action: ActionItem; onOpen: (id: strin
   const myCredit = action.joinStatus === 'host' && action.userCreated
     ? computeCredit(loadFulfillment().events)
     : null;
+  const seatsLeft = Math.max(0, action.total - action.current);
   return (
     <article className={`action-card accent-${action.accent}`}>
       <div className="card-color-bar" />
@@ -517,6 +529,15 @@ function ActionCard({ action, onOpen }: { action: ActionItem; onOpen: (id: strin
         <div><CalendarDays size={16} /><span>{formatDate(action.date)} · {action.time}</span></div>
         <div><MapPin size={16} /><span>{action.location}</span></div>
       </div>
+      {!index.expired && (
+        <div className="card-progress-row">
+          <div className="progress-seats">
+            <span className="progress-bar"><i style={{ width: `${Math.round((action.current / action.total) * 100)}%` }} /></span>
+            <span>{action.current}/{action.total} · 还差 {seatsLeft} 人</span>
+          </div>
+          <span className="progress-deadline">{formatDeadline(action.date, action.time)}</span>
+        </div>
+      )}
       <div className="card-footer">
         <div className="host-inline">
           <Avatar initials={action.host.initials} small />
