@@ -28,12 +28,23 @@ createServer(async (req, res) => {
   const safePath = normalize(urlPath).replace(/^(\.\.[/\\])+/, '');
   let filePath = join(ROOT, safePath);
 
+  // 静态资源区：这些前缀下不存在的文件应返回 404，不做 SPA 兜底
+  // 注意：用 urlPath（正斜杠）判断，不要用 safePath——Windows path.normalize 会把 / 变成 \
+  const STATIC_PREFIXES = ['/assets/', '/icons/', '/download/'];
+  const isStatic = STATIC_PREFIXES.some((p) => urlPath.startsWith(p));
+
   try {
     const data = await readFile(filePath);
     res.writeHead(200, { 'Content-Type': MIME[extname(filePath).toLowerCase()] || 'application/octet-stream' });
     res.end(data);
   } catch {
-    // 单页应用兜底：路径不存在时返回 index.html
+    if (isStatic) {
+      // 静态资源缺失 → 404
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('404 Not Found');
+      return;
+    }
+    // 单页应用兜底：业务路径不存在时返回 index.html
     try {
       const html = await readFile(join(ROOT, 'index.html'));
       res.writeHead(200, { 'Content-Type': MIME['.html'] });
