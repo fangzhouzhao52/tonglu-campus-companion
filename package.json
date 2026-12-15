@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite --host 0.0.0.0",
     "build": "tsc && vite build && npm run zip",
-    "zip": "powershell -NoProfile -Command \"Remove-Item -Recurse -Force public/download -ErrorAction SilentlyContinue; New-Item -ItemType Directory -Force -Path public/download | Out-Null; Compress-Archive -Path dist/* -DestinationPath public/download/tonglu.zip -Force\"",
+    "zip": "powershell -NoProfile -Command \"Remove-Item -Recurse -Force public/download -ErrorAction SilentlyContinue; New-Item -ItemType Directory -Force -Path public/download | Out-Null; Copy-Item scripts/serve.mjs dist/serve.mjs -Force; Copy-Item 'scripts/启动说明.txt' 'dist/启动说明.txt' -Force; Compress-Archive -Path dist/index.html,dist/assets,dist/icons,dist/manifest.webmanifest,dist/sw.js,dist/serve.mjs,'dist/启动说明.txt' -DestinationPath public/download/tonglu.zip -Force; New-Item -ItemType Directory -Force -Path dist/download | Out-Null; Copy-Item public/download/tonglu.zip dist/download/tonglu.zip -Force\"",
     "preview": "vite preview --host 0.0.0.0",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",

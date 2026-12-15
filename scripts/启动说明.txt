@@ -1,0 +1,37 @@
+「同路·行动卡」离线体验包 —— 启动说明
+=====================================
+
+一、准备
+  需要电脑装有 Node.js 18 或更高版本。
+  检查方法：打开终端（Windows 用 PowerShell），输入  node -v  回车，
+  显示 v18.x.x 及以上即可。若未安装，请到 https://nodejs.org 下载 LTS 版本。
+
+二、启动（二选一）
+  方式 A（推荐）：
+    1. 在本文件夹空白处按住 Shift + 右键，选择「在此处打开 PowerShell 窗口」
+       （或在地址栏输入 powershell 回车）
+    2. 输入： node serve.mjs
+    3. 浏览器打开： http://localhost:5173
+
+  方式 B（已装 Python 时）：
+    1. 在本文件夹打开终端
+    2. 输入： python -m http.server 5173
+    3. 浏览器打开： http://localhost:5173
+
+  停止服务：在终端窗口按 Ctrl + C。
+
+三、为什么不能直接双击 index.html
+  本包是单页应用，资源使用 /assets/ 绝对路径，通过 file:// 直接打开会白屏，
+  必须经由 http 服务访问。上面的 serve.mjs 就是为此准备的，无需安装任何依赖。
+
+四、常见问题
+  1. 提示「node 不是内部或外部命令」→ 未安装 Node.js，或安装后未重启终端。
+  2. 端口被占用（EADDRINUSE）→ 换端口： node serve.mjs 前设置 PORT，如
+     Windows PowerShell： $env:PORT=5174; node serve.mjs
+  3. 页面能开但云端功能（登录、广场数据）异常 → 本包默认连接线上后端，
+     需要联网；纯离线时只有本地演示数据可用。
+  4. 手机上想看 → 让电脑与手机处于同一 Wi-Fi，在手机浏览器打开
+     http://<电脑局域网IP>:5173
+
+五、在线体验（无需安装）
+  https://8.133.178.43.sslip.io
