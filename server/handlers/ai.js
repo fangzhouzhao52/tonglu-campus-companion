@@ -132,11 +132,13 @@ export async function parseAction(ctx) {
   try {
     const { parsed, model } = await callModel(
       text,
-      '你是校园同行平台的表单助手。把用户的一句话拆成行动卡草稿，只输出 JSON 对象，字段：' +
-        'title(4-36字,概括要一起做的事), description(10-200字,口语化说明,不要夸大), ' +
+      '你是校园同行平台的表单助手。把用户的一句话拆成行动卡草稿，只输出 JSON 对象：' +
+        'title(4-36字，保留原话核心事项), description(10-200字行动说明，不提问、不解释规则), ' +
         `category(必须是 ${CATEGORIES.join('/')} 之一), date(YYYY-MM-DD), time(HH:mm 24小时制), ` +
-        'total(2-9的整数,含发起人,未提及给2), location(30字内的校园地点,没提到给空字符串)。' +
-        `今天是 ${localDate()}，明天是 ${localDate(1)}，后天是 ${localDate(2)}。` +
+        'total(2-9的整数,含发起人,未提及给2), location(原话中的校园地点,没提到给空字符串)。' +
+        '所有字段必须忠实原话，不得改写成其他活动；“下午/晚上”换算成 24 小时制；' +
+        '未提日期给明天，未提时间给16:30。' +
+        `今天是 ${localDate()}，明天是 ${localDate(1)}，后天是 ${localDate(2)}。`,
         '“下午/晚上”要换算成 24 小时制；识别不了的日期时间分别给明天、16:30。不要输出任何多余文字。',
     );
     return { data: { source: 'ai', model, draft: sanitizeDraft(parsed, text) } };
