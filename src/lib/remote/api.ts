@@ -1,0 +1,233 @@
+/** 云端同步：后端 API 契约的薄封装，字段与 server 端严格一致。 */
+
+import type { ActionItem } from '../types';
+import { request } from './client';
+import type { RequestOptions } from './client';
+
+/** 行动卡在同步层的形态：在 ActionItem 之上带服务端维护的时间戳。 */
+export type RemoteAction = ActionItem & {
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export type OAuthProvider = 'wechat' | 'douyin';
+
+export type RemoteUser = {
+  id: string;
+  username: string;
+  nickname?: string;
+  channel?: 'password' | 'email' | 'phone' | 'oauth';
+  phone?: string;
+  email?: string;
+  provider?: OAuthProvider;
+  createdAt: string;
+};
+
+export type AuthPayload = {
+  token: string;
+  user: RemoteUser;
+};
+
+export type PhoneCodePayload = {
+  challengeId: string;
+  expiresAt: string;
+  demo: true;
+  demoCode: string;
+  message: string;
+};
+
+export type HealthPayload = {
+  status: string;
+  time: string;
+  version: string;
+  users: number;
+  actions: number;
+  /** 服务端实例标识：每次部署重建数据目录都会变，用于检测「服务端被重置」。 */
+  instanceId: string;
+  createdAt?: string;
+  bootedAt?: string;
+  snapshotAt?: string;
+};
+
+export type ThreadMessage = {
+  id: string;
+  actionId: string;
+  kind: 'system' | 'user';
+  authorId: string;
+  authorName: string;
+  text: string;
+  at: string;
+};
+
+/** 举报记录与信用分只做展示，字段以服务端返回为准，这里按契约最小化声明。 */
+export type ReportInput = {
+  target: string;
+  targetTitle: string;
+  reason: string;
+  detail: string;
+};
+
+export type RemoteReport = ReportInput & {
+  id?: string;
+  at?: string;
+  authorId?: string;
+};
+
+export type ReportResult = {
+  report: RemoteReport;
+  note: string;
+};
+
+export type CreditEvent = {
+  id?: string;
+  reason?: string;
+  delta?: number;
+  at?: string;
+};
+
+export type CreditSummary = {
+  score: number;
+  events: CreditEvent[];
+};
+
+/** 云端整库备份（GET /api/export）的结构；reports / creditEvents 直接透传服务端字段。 */
+export type ExportPayload = {
+  version: string;
+  exportedAt: string;
+  instanceId: string;
+  actions: RemoteAction[];
+  reports: RemoteReport[];
+  creditEvents: CreditEvent[];
+};
+
+export type RestoreInput = {
+  actions: RemoteAction[];
+  reports: RemoteReport[];
+  creditEvents: CreditEvent[];
+};
+
+export type RestoreCounts = {
+  actions: number;
+  reports: number;
+  creditEvents: number;
+};
+
+/** 合并式恢复的返回：服务端可能把条数放在 restored 里，也可能平铺，这里两种都接受。 */
+export type RestoreResult = {
+  restored?: Partial<RestoreCounts>;
+  instanceId?: string;
+} & Partial<RestoreCounts>;
+
+export const EXPORT_KEY_HEADER = 'x-export-key';
+
+export function health(): Promise<HealthPayload> {
+  return request<HealthPayload>('/api/health');
+}
+
+export function register(username: string, password: string, nickname?: string): Promise<AuthPayload> {
+  return request<AuthPayload>('/api/auth/register', { method: 'POST', body: { username, password, nickname } });
+}
+
+export function login(username: string, password: string): Promise<AuthPayload> {
+  return request<AuthPayload>('/api/auth/login', { method: 'POST', body: { username, password } });
+}
+
+export function registerWithEmail(email: string, password: string, nickname?: string): Promise<AuthPayload> {
+  return request<AuthPayload>('/api/auth/register', { method: 'POST', body: { email, password, nickname } });
+}
+
+export function loginWithEmail(email: string, password: string): Promise<AuthPayload> {
+  return request<AuthPayload>('/api/auth/login', { method: 'POST', body: { email, password } });
+}
+
+export function requestPhoneCode(phone: string): Promise<PhoneCodePayload> {
+  return request<PhoneCodePayload>('/api/auth/phone/code', { method: 'POST', body: { phone } });
+}
+
+export function loginWithPhone(phone: string, code: string, challengeId: string, nickname?: string): Promise<AuthPayload> {
+  return request<AuthPayload>('/api/auth/phone', { method: 'POST', body: { phone, code, challengeId, nickname } });
+}
+
+export function loginWithProvider(provider: OAuthProvider): Promise<AuthPayload> {
+  return request<AuthPayload>('/api/auth/oauth', { method: 'POST', body: { provider } });
+}
+
+export function me(token: string): Promise<{ user: RemoteUser }> {
+  return request<{ user: RemoteUser }>('/api/auth/me', { token });
+}
+
+export function listActions(token: string, since?: string): Promise<RemoteAction[]> {
+  const query = since ? `?since=${encodeURIComponent(since)}` : '';
+  return request<{ actions: RemoteAction[] }>(`/api/actions${query}`, { token })
+    .then((data) => data.actions);
+}
+
+export function saveAction(token: string, action: RemoteAction): Promise<RemoteAction> {
+  return request<{ action: RemoteAction }>('/api/actions', { method: 'POST', body: { action }, token })
+    .then((data) => data.action);
+}
+
+export function patchAction(token: string, id: string, patch: Partial<RemoteAction>): Promise<RemoteAction> {
+  return request<{ action: RemoteAction }>(`/api/actions/${encodeURIComponent(id)}`, { method: 'PATCH', body: { patch }, token })
+    .then((data) => data.action);
+}
+
+export function joinAction(token: string, id: string, message: string): Promise<{ action: RemoteAction; messages: ThreadMessage[] }> {
+  return request<{ action: RemoteAction; messages: ThreadMessage[] }>(`/api/actions/${encodeURIComponent(id)}/join`, {
+    method: 'POST',
+    body: { message },
+    token,
+  });
+}
+
+/**
+ * 删除自己发布的行动卡（DELETE /api/actions/:id）。
+ * 服务端会一并清掉该卡的线程消息与推送提醒；非发布者得到 403，卡不存在得到 404。
+ */
+export function deleteAction(token: string, id: string): Promise<{ deleted: boolean; id: string }> {
+  // client.ts 的 RequestOptions.method 目前只声明了 GET/POST/PATCH：这里复用同一个 request 封装，
+  // 仅把 method 拓宽成 DELETE，不另拼 fetch。
+  const options = { method: 'DELETE', token } as unknown as RequestOptions;
+  return request<{ deleted: boolean; id: string }>(`/api/actions/${encodeURIComponent(id)}`, options);
+}
+
+export function listThread(token: string, actionId: string): Promise<ThreadMessage[]> {
+  return request<{ messages: ThreadMessage[] }>(`/api/threads/${encodeURIComponent(actionId)}`, { token })
+    .then((data) => data.messages);
+}
+
+export function sendMessage(token: string, actionId: string, text: string): Promise<ThreadMessage> {
+  return request<{ message: ThreadMessage }>(`/api/threads/${encodeURIComponent(actionId)}/messages`, {
+    method: 'POST',
+    body: { text },
+    token,
+  }).then((data) => data.message);
+}
+
+export function sendReport(token: string, input: ReportInput): Promise<ReportResult> {
+  return request<ReportResult>('/api/reports', { method: 'POST', body: input, token });
+}
+
+export function getCredit(token: string): Promise<CreditSummary> {
+  return request<CreditSummary>('/api/me/credit', { token });
+}
+
+/** 拉取云端整库备份；exportKey 必填，服务端用请求头 x-export-key 校验。 */
+export function exportSnapshot(exportKey: string, token?: string): Promise<ExportPayload> {
+  return request<ExportPayload>('/api/export', {
+    token,
+    headers: { [EXPORT_KEY_HEADER]: exportKey },
+    timeoutMs: 30_000,
+  });
+}
+
+/** 把本地备份文件合并式写回服务器。 */
+export function restoreSnapshot(exportKey: string, body: RestoreInput, token?: string): Promise<RestoreResult> {
+  return request<RestoreResult>('/api/restore', {
+    method: 'POST',
+    body,
+    token,
+    headers: { [EXPORT_KEY_HEADER]: exportKey },
+    timeoutMs: 30_000,
+  });
+}

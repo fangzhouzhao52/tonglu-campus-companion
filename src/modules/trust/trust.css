@@ -1,0 +1,547 @@
+/* 信任与合规模块：复用 styles.css 的 :root 变量，只补充本模块需要的类。 */
+
+.trust-page {
+  --trust-ink: #173f32;
+  --trust-ink-soft: #2b5a48;
+  --trust-lime: #c9f27a;
+  padding-top: 32px;
+  padding-bottom: 90px;
+}
+
+.trust-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 24px;
+}
+
+.trust-topbar-note {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.trust-hero {
+  padding: 38px 40px;
+  border-radius: 24px;
+  background:
+    radial-gradient(circle at 88% 8%, rgba(201, 242, 122, 0.22), transparent 18rem),
+    linear-gradient(135deg, var(--trust-ink) 0%, #1d5342 100%);
+  color: #f6f8ec;
+}
+
+.trust-hero .eyebrow {
+  color: rgba(246, 248, 236, 0.72);
+}
+
+.trust-hero .eyebrow > span {
+  background: var(--trust-lime);
+}
+
+.trust-hero h1 {
+  margin-top: 18px;
+  font-size: clamp(30px, 4vw, 44px);
+  line-height: 1.24;
+  letter-spacing: -0.035em;
+}
+
+.trust-hero p {
+  max-width: 620px;
+  margin-top: 16px;
+  color: rgba(246, 248, 236, 0.76);
+  font-size: 13.5px;
+  line-height: 1.95;
+}
+
+.trust-hero-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+  margin-top: 24px;
+}
+
+.trust-hero-tags span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 1px solid rgba(201, 242, 122, 0.36);
+  border-radius: 999px;
+  color: #e6f8c4;
+  background: rgba(201, 242, 122, 0.1);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.trust-card {
+  margin-top: 18px;
+  padding: 28px 30px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--paper);
+}
+
+.trust-card-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 15px;
+}
+
+.trust-card-index {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  background: #eef3dc;
+  color: #5d7637;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.trust-card-head h2 {
+  font-size: 19px;
+  letter-spacing: -0.02em;
+}
+
+.trust-card-head p {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.8;
+}
+
+.trust-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  margin-top: 20px;
+  padding: 15px 17px;
+  border: 1px solid #f0dcc0;
+  border-radius: 14px;
+  background: #fdf5e9;
+  color: #7d5423;
+}
+
+.trust-notice > svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+}
+
+.trust-notice strong {
+  display: block;
+  font-size: 13px;
+}
+
+.trust-notice p {
+  margin-top: 6px;
+  font-size: 12.5px;
+  line-height: 1.9;
+}
+
+.trust-status {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  margin-top: 18px;
+  padding: 15px 17px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #f7f7ee;
+  color: var(--ink-soft);
+}
+
+.trust-status-on {
+  border-color: #d3e3ae;
+  background: #eff7e5;
+  color: #4b6626;
+}
+
+.trust-status > svg {
+  flex: 0 0 auto;
+}
+
+.trust-status strong {
+  display: block;
+  color: var(--trust-ink);
+  font-size: 14px;
+}
+
+.trust-status span {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.trust-invite-form {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 6px;
+}
+
+.trust-field {
+  flex: 1 1 260px;
+  margin-top: 18px;
+}
+
+.trust-invite-form .button {
+  margin-bottom: 2px;
+}
+
+.trust-hint {
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.95;
+}
+
+.trust-hint code {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: #eef0e4;
+  color: var(--trust-ink-soft);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.trust-feedback {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 14px;
+  padding: 11px 14px;
+  border: 1px solid transparent;
+  border-radius: 11px;
+  font-size: 12.5px;
+  line-height: 1.8;
+}
+
+.trust-feedback > svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+}
+
+.trust-feedback.ok {
+  border-color: #d6e6b4;
+  background: #eff7e5;
+  color: #43601f;
+}
+
+.trust-feedback.error {
+  border-color: #f3d2c2;
+  background: #fdeee7;
+  color: #8f3a1b;
+}
+
+.trust-list {
+  display: grid;
+  gap: 10px;
+  margin: 18px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.trust-report,
+.trust-blocked {
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #fffdf6;
+}
+
+.trust-report-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 7px;
+}
+
+.trust-chip {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #fdeee7;
+  color: #8f3a1b;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.trust-time {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.trust-report strong {
+  display: block;
+  font-size: 13.5px;
+}
+
+.trust-report p {
+  margin-top: 5px;
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  line-height: 1.85;
+}
+
+.trust-blocked {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.trust-blocked strong {
+  display: block;
+  font-size: 13.5px;
+}
+
+.trust-blocked .trust-time {
+  display: block;
+  margin-top: 4px;
+}
+
+.trust-small-button {
+  min-height: 36px;
+  padding: 0 14px;
+  font-size: 12px;
+}
+
+.trust-empty {
+  margin-top: 16px;
+  padding: 16px;
+  border: 1px dashed var(--line);
+  border-radius: 14px;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.9;
+  text-align: center;
+}
+
+.trust-empty .button {
+  margin-top: 10px;
+}
+
+.trust-data-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 18px;
+}
+
+.trust-danger {
+  color: #fffdf8;
+  background: #b23a1f;
+  box-shadow: 0 8px 20px rgba(178, 58, 31, 0.2);
+}
+
+.trust-danger:hover {
+  background: #9a3119;
+}
+
+.trust-confirm {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  margin-top: 14px;
+  padding: 14px 16px;
+  border: 1px solid #f3d2c2;
+  border-radius: 12px;
+  background: #fdeee7;
+  color: #8f3a1b;
+}
+
+.trust-confirm > svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+}
+
+.trust-confirm strong {
+  display: block;
+  font-size: 13px;
+}
+
+.trust-confirm p {
+  margin-top: 6px;
+  font-size: 12.5px;
+  line-height: 1.9;
+}
+
+.trust-text-button {
+  margin-top: 8px;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid currentColor;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.trust-legal-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 18px;
+}
+
+.trust-legal-button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #fffdf6;
+  color: var(--trust-ink);
+  text-align: left;
+  transition: border-color 160ms ease, transform 160ms ease, background 160ms ease;
+}
+
+.trust-legal-button:hover {
+  border-color: var(--trust-ink);
+  background: #f7f8ee;
+  transform: translateY(-2px);
+}
+
+.trust-legal-button > svg:last-child {
+  margin-left: auto;
+  color: var(--muted);
+}
+
+.trust-legal-button span {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.trust-legal-button strong {
+  font-size: 13.5px;
+}
+
+.trust-legal-button small {
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+
+.trust-footnote {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 22px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.legal-sheet {
+  max-width: 880px;
+  margin: 0 auto;
+  padding: 44px 48px 40px;
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  background: var(--paper);
+}
+
+.legal-head {
+  padding-bottom: 26px;
+  border-bottom: 1px solid var(--line);
+}
+
+.legal-head h1 {
+  margin-top: 16px;
+  font-size: clamp(26px, 3vw, 32px);
+  letter-spacing: -0.03em;
+}
+
+.legal-head p {
+  max-width: 620px;
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.95;
+}
+
+.legal-section {
+  margin-top: 28px;
+}
+
+.legal-section h2 {
+  font-size: 16.5px;
+  letter-spacing: -0.01em;
+}
+
+.legal-section p {
+  margin-top: 10px;
+  color: var(--ink-soft);
+  font-size: 13.5px;
+  line-height: 1.95;
+}
+
+.legal-section ul {
+  margin: 12px 0 0;
+  padding-left: 20px;
+}
+
+.legal-section li {
+  margin-top: 8px;
+  color: var(--ink-soft);
+  font-size: 13.5px;
+  line-height: 1.9;
+}
+
+.legal-section li::marker {
+  color: #7d9455;
+}
+
+.legal-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 34px;
+  padding-top: 20px;
+  border-top: 1px dashed var(--line);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.8;
+}
+
+.legal-note svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+}
+
+@media (max-width: 860px) {
+  .trust-hero {
+    padding: 30px 26px;
+  }
+
+  .trust-card {
+    padding: 24px 20px;
+  }
+
+  .trust-legal-actions {
+    grid-template-columns: 1fr;
+  }
+
+  .legal-sheet {
+    padding: 30px 22px;
+  }
+}
+
+@media (max-width: 560px) {
+  .trust-invite-form .button {
+    width: 100%;
+  }
+
+  .trust-blocked {
+    align-items: flex-start;
+  }
+}

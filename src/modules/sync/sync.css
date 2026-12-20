@@ -1,0 +1,453 @@
+/* 云端同步模块：复用 styles.css 的 :root 变量与 .button / .field / .card，只补充本模块的类。 */
+
+.sync-panel {
+  --sync-ink: #173f32;
+  --sync-ink-soft: #2b5a48;
+  --sync-lime: #c9f27a;
+  padding: 26px 28px 22px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background:
+    radial-gradient(circle at 96% 0%, rgba(201, 242, 122, 0.16), transparent 16rem),
+    var(--paper);
+  color: var(--ink);
+}
+
+.sync-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+
+.sync-head-text {
+  max-width: 560px;
+}
+
+.sync-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--sync-ink-soft);
+}
+
+.sync-eyebrow::before {
+  content: '';
+  width: 16px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--sync-lime);
+}
+
+.sync-head h2 {
+  margin: 8px 0 0;
+  font-size: 21px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--sync-ink);
+}
+
+.sync-head p {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.85;
+}
+
+.sync-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  border: 1px solid transparent;
+}
+
+.sync-status::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.sync-status-idle {
+  color: var(--sync-ink-soft);
+  border-color: var(--line);
+  background: #f2f3ec;
+}
+
+.sync-status-syncing {
+  color: #6b6a12;
+  border-color: #dfe2a8;
+  background: #f6f6dc;
+}
+
+.sync-status-ok {
+  color: #1e5236;
+  border-color: rgba(23, 63, 50, 0.22);
+  background: var(--sync-lime);
+}
+
+.sync-status-error {
+  color: var(--orange-dark);
+  border-color: #f0cbbd;
+  background: #fbeee8;
+}
+
+.sync-status-reauth {
+  color: #5d5216;
+  border-color: #dfcf78;
+  background: #fbf7d8;
+}
+
+.sync-body {
+  margin-top: 18px;
+}
+
+.sync-body .field {
+  margin-top: 18px;
+}
+
+.sync-body .field-row .field {
+  margin-top: 18px;
+}
+
+.sync-server-actions {
+  margin-top: 12px;
+}
+
+.sync-server-actions .button {
+  min-height: 38px;
+}
+
+.sync-auth-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+  margin-top: 22px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #f0f2e9;
+}
+
+.sync-auth-tabs button,
+.sync-auth-mode button {
+  min-height: 38px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sync-auth-tabs button.active,
+.sync-auth-mode button.active {
+  background: var(--paper);
+  color: var(--sync-ink);
+  box-shadow: 0 1px 5px rgba(23, 63, 50, 0.09);
+}
+
+.sync-auth-tabs button:disabled,
+.sync-auth-mode button:disabled {
+  cursor: wait;
+  opacity: 0.6;
+}
+
+.sync-auth-mode {
+  display: inline-flex;
+  gap: 5px;
+  margin-top: 18px;
+  padding: 4px;
+  border-radius: 11px;
+  background: #f0f2e9;
+}
+
+.sync-code-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+}
+
+.sync-code-row > input {
+  min-width: 0;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  letter-spacing: 0.12em;
+}
+
+.sync-code-row > input:focus {
+  outline: 2px solid rgba(23, 63, 50, 0.18);
+  outline-offset: 1px;
+  border-color: var(--sync-ink-soft);
+}
+
+.sync-code-row .button {
+  min-height: 44px;
+  white-space: nowrap;
+}
+
+.sync-oauth-list {
+  display: grid;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.sync-oauth-button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fbfcf8;
+  color: var(--sync-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sync-oauth-button:hover {
+  border-color: var(--sync-ink-soft);
+  background: #f5f8ed;
+}
+
+.sync-oauth-button:disabled {
+  cursor: wait;
+  opacity: 0.6;
+}
+
+.sync-oauth-button span {
+  display: grid;
+  gap: 4px;
+}
+
+.sync-oauth-button strong {
+  font-size: 13px;
+}
+
+.sync-oauth-button small {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.sync-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 20px;
+}
+
+.sync-actions .button {
+  min-height: 44px;
+  padding: 0 18px;
+  font-size: 13px;
+}
+
+.sync-meta {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 12px;
+  margin: 0;
+}
+
+.sync-meta > div {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fbfcf8;
+}
+
+.sync-meta dt {
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+}
+
+.sync-meta dd {
+  margin: 6px 0 0;
+  color: var(--sync-ink);
+  font-size: 13.5px;
+  font-weight: 600;
+  word-break: break-all;
+}
+
+.sync-meta dd small {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 500;
+}
+
+.sync-meta-url {
+  font-weight: 500;
+  font-size: 12px;
+  color: var(--sync-ink-soft);
+}
+
+.sync-note,
+.sync-hint {
+  margin: 14px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.85;
+}
+
+.sync-hint {
+  color: #6b7268;
+}
+
+.sync-alert {
+  display: block;
+  margin: 14px 0 0;
+  padding: 11px 13px;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  font-size: 12px;
+  line-height: 1.8;
+}
+
+.sync-alert-ok {
+  color: #1e5236;
+  border-color: rgba(23, 63, 50, 0.2);
+  background: rgba(201, 242, 122, 0.28);
+}
+
+.sync-alert-error {
+  color: var(--orange-dark);
+  border-color: #f0cbbd;
+  background: #fbeee8;
+}
+
+/* 会话失效（服务端重置导致旧账号不存在）：黄色警示，需要用户动手重新注册。 */
+.sync-alert-reauth {
+  display: block;
+  margin: 16px 0 0;
+  padding: 13px 15px;
+  border: 1px solid #dfcf78;
+  border-radius: 12px;
+  background: #fbf7d8;
+  color: #5d5216;
+}
+
+.sync-alert-reauth strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.sync-alert-reauth p {
+  margin: 6px 0 0;
+  font-size: 12px;
+  line-height: 1.85;
+  color: #6b6224;
+}
+
+.sync-disclaimer {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 18px 0 0;
+  padding-top: 14px;
+  border-top: 1px dashed var(--line);
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.85;
+}
+
+.sync-disclaimer svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--sync-ink-soft);
+}
+
+/* 整库备份与恢复：复用 .field / .button / .sync-alert，只补容器。 */
+
+.sync-backup {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px dashed var(--line);
+}
+
+.sync-backup-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--sync-ink);
+}
+
+.sync-backup .field {
+  margin-top: 14px;
+}
+
+.sync-backup .sync-actions {
+  margin-top: 14px;
+}
+
+.sync-file-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.sync-confirm {
+  margin-top: 14px;
+  padding: 13px 14px;
+  border: 1px solid #dfe2a8;
+  border-radius: 12px;
+  background: #f8f8e4;
+}
+
+.sync-confirm p {
+  margin: 0;
+  color: #4c5136;
+  font-size: 12px;
+  line-height: 1.85;
+}
+
+.sync-confirm .sync-actions {
+  margin-top: 12px;
+}
+
+@media (max-width: 720px) {
+  .sync-panel {
+    padding: 22px 18px 18px;
+  }
+
+  .sync-auth-tabs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .sync-actions .button {
+    flex: 1 1 46%;
+  }
+}

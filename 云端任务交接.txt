@@ -1,16 +1,31 @@
 同路｜新云端任务交接清单
 更新时间：2026-12-12
 
-最新状态：云端迁移已完成
-- GitHub 私有仓库：https://github.com/fangzhouzhao52/tonglu-campus-companion
-- 默认分支：main。
-- 初始化提交：5fe2f1715e26ef35c41a29e5d7d847fa6b91d4ad。
-- 完整源码提交：dabb4ad252e11a6b5cefdd801b783443be46cf38。
-- 完整源码树：b036de0aa41deb28cd51caa24e224653a3acf116，与本地原提交 fcf81be 的 16 个文件树一致。
-- 已从该源码树的干净副本执行 npm ci 和 npm run build：依赖安装、TypeScript、Vite 构建全部通过，审计 0 个漏洞。
-- 因空仓库需要先用 Contents API 初始化，远端历史比本地旧历史多一个初始化提交；后续云端开发应从 GitHub main 克隆，以远端为主，不要从旧本地提交直接覆盖。
-- 原公开体验站点保持不变：https://37p4bile6udsxf2sbfh.traesite.cn
-- 本次继续仍使用原 Session ID，未增加 Session ID 计数。
+最新状态：行动局旗舰模板版已构建、验证、部署并完成社区发帖
+- 社区帖子：https://forum.trae.cn/t/topic/611965 （2026-12-12 发布，分类「TRAE 大学生创造力大赛专区」，标签「校园生活」，匿名访问 200）。
+- 当前分支：feat-optimize-per-task-L3dFrn；工作区 C:\Users\方舟\.trae-cn\worktrees\temp_20261211_01\feat-optimize-per-task-L3dFrn。
+- 公开体验（保持原 Site）：https://37p4bile6udsxf2sbfh.traesite.cn，所有人可见。
+- 最新 Deployment ID：dep_6b1cd4a09d5e5af0f12aa642，状态 Succeeded。
+- 本次完成：新增“行动局”页面与首页入口，提供猫鼠游戏、校园寻迹、社团闯关、夜跑同路四个模板；猫鼠游戏作为旗舰模板，支持寻迹/追逐双模式、4/6 条安全确认、三个检查点演示、暂停/继续与行动战报；其他模板可一键带入发布页；补齐场景矩阵、安全底座与六步活动流程。
+- 同时保留：碰一碰同行暗号、完成确认与同行战报、我的同路、取消申请、战报复制、数据兜底、日期校验、弹窗焦点陷阱、跳过导航、aria 状态、移动端安全区、对比度与演示日期相对生成等优化。
+- 构建与验证：npm run build 通过；Playwright + Edge 覆盖 1440×900、390×844 与公开链接；模板卡 4 个、场景标签 8 个、寻迹安全项 4 条、追逐安全项 6 条、三个检查点、暂停/继续、战报复制、模板标题带入发布页均通过；控制台 0 错误，移动端横向溢出 0px。
+- 截图已更新为 01—20（新增行动局、猫鼠游戏模板、行动局战报、首页行动局入口，以及 2 张 TRAE 开发过程截图）；screenshots/Session-ID记录.txt 已记录 3 个不同真实 Session ID。
+- 演示视频：演示视频.mp4（1440×900，97 秒，中文旁白）；脚本见 演示视频脚本.txt。
+- 视频公开页：https://fangzhouzhao52.github.io/tonglu-demo/ ；视频直链：https://github.com/fangzhouzhao52/tonglu-demo/releases/download/v1/default.mp4 。
+- 参赛帖：参赛作品帖.md，已含个人介绍、产品简介、体验地址、演示视频、TRAE 实践过程五部分，可直接粘贴到社区。
+- GitHub 私有仓库与默认分支：https://github.com/fangzhouzhao52/tonglu-campus-companion ，main。
+- 分支最新提交 3c44cc4（已推送到 feat-optimize-per-task-L3dFrn）；演示视频未纳入主仓库，单独放在公开仓库 tonglu-demo。
+- 本次新增 Session ID：6b1cc635c85090009be7a5db，加上既有记录已满足赛事 3 个不同 ID 的要求。
+
+当前查漏补缺（按优先级）
+1. 赛事方对“赛前框架/开源库复用边界”的正式答复仍需索取并留存。
+2. 已完成：2026-12-12 在 TRAE 社区发布 参赛作品帖.md，帖子地址 https://forum.trae.cn/t/topic/611965 ；分类、标签、标题、体验地址、视频直链与 3 个 Session ID 均已核验。
+3. 已完成：发帖前已重新打开公开链接，实跑广场、发布、详情、碰一碰、我的同路、行动局与猫鼠游戏模板。
+4. 代码已提交并推送 3c44cc4；合并 main 前确认线上版本与仓库版本一致。
+5. 视频已上传到公开 GitHub Pages，正式帖子已使用该直链。
+6. 论坛新用户单帖媒体/链接数量有限，19/20/16 三张截图未加入帖子；完整截图在本地 screenshots/ 与公开仓库 tonglu-demo，帖子已有 11 张图。
+7. 不要把行动局描述成真实活动平台或实时定位产品；视频与页面中的“演示”标识必须保留。
+8. 不出现《全员加速中》等综艺名称，不宣称成长值等同于官方学分、志愿时长或第二课堂成绩。
 
 第三至第五节保留为迁移前状态与排障历史，不再代表当前远端状态。后续开发无需重复迁移。
 
