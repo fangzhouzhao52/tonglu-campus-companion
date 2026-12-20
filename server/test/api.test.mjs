@@ -353,19 +353,34 @@ test('手机验证码连续错误 5 次后作废', async () => {
   assert.equal(correct.json.error.code, 'CODE_EXPIRED');
 });
 
-test('第三方演示授权复用同一服务端账号并拒绝未知平台', async () => {
+test('第三方演示授权：同一浏览器标识复用账号，不同标识相互独立', async () => {
   const invalid = await api(server.baseUrl, 'POST', '/api/auth/oauth', { body: { provider: 'unknown' } });
   assert.equal(invalid.status, 400);
   assert.equal(invalid.json.error.code, 'INVALID_PROVIDER');
 
-  const first = await api(server.baseUrl, 'POST', '/api/auth/oauth', { body: { provider: 'wechat' } });
+  const noSubject = await api(server.baseUrl, 'POST', '/api/auth/oauth', { body: { provider: 'wechat' } });
+  assert.equal(noSubject.status, 400);
+  assert.equal(noSubject.json.error.code, 'INVALID_SUBJECT');
+
+  const first = await api(server.baseUrl, 'POST', '/api/auth/oauth', {
+    body: { provider: 'wechat', subject: 'browser-a-123456' },
+  });
   assert.equal(first.status, 201);
   assert.equal(first.json.data.user.channel, 'oauth');
   assert.equal(first.json.data.user.provider, 'wechat');
 
-  const second = await api(server.baseUrl, 'POST', '/api/auth/oauth', { body: { provider: 'wechat' } });
+  const second = await api(server.baseUrl, 'POST', '/api/auth/oauth', {
+    body: { provider: 'wechat', subject: 'browser-a-123456' },
+  });
   assert.equal(second.status, 200);
   assert.equal(second.json.data.user.id, first.json.data.user.id);
+
+  // 另一个浏览器必须拿到另一个账号，不能看到前者数据
+  const other = await api(server.baseUrl, 'POST', '/api/auth/oauth', {
+    body: { provider: 'wechat', subject: 'browser-b-654321' },
+  });
+  assert.equal(other.status, 201);
+  assert.notEqual(other.json.data.user.id, first.json.data.user.id);
 });
 
 test('缺少 token 访问需鉴权接口 → 401 UNAUTHORIZED', async () => {

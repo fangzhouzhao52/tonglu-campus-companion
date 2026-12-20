@@ -35,8 +35,10 @@ function findUserByPhone(phone) {
   return store.data().users.find((user) => user.phone === phone);
 }
 
-function findUserByProvider(provider) {
-  return store.data().users.find((user) => user.channel === 'oauth' && user.provider === provider);
+function findUserByProvider(provider, subject) {
+  return store.data().users.find(
+    (user) => user.channel === 'oauth' && user.provider === provider && user.oauthSubject === subject,
+  );
 }
 
 function issueSession(user, status = 200) {
@@ -191,14 +193,22 @@ export function phone(ctx) {
   return issueSession(user, 201);
 }
 
-/** 第三方授权演示：不跳转真实平台、不校验平台凭证，界面必须明确标注。 */
+/**
+ * 第三方授权演示：不跳转真实平台、不校验平台凭证，界面必须明确标注。
+ * subject 是前端为每个浏览器生成的随机标识：同一标识复用演示账号，
+ * 不同标识相互独立，避免所有访客共用一个账号、互相看到对方的数据。
+ */
 export function oauth(ctx) {
   const provider = text(ctx.body.provider).toLowerCase();
   if (!PROVIDER_LABELS[provider]) {
     throw new ApiError(400, 'INVALID_PROVIDER', '不支持的第三方平台');
   }
+  const subject = text(ctx.body.subject);
+  if (!/^[A-Za-z0-9_-]{8,64}$/.test(subject)) {
+    throw new ApiError(400, 'INVALID_SUBJECT', '演示授权缺少浏览器标识，请刷新页面后重试');
+  }
 
-  const existing = findUserByProvider(provider);
+  const existing = findUserByProvider(provider, subject);
   if (existing) return issueSession(existing);
 
   const user = {
@@ -207,6 +217,7 @@ export function oauth(ctx) {
     nickname: `${PROVIDER_LABELS[provider]}用户${Math.floor(1000 + Math.random() * 9000)}`,
     channel: 'oauth',
     provider,
+    oauthSubject: subject,
     createdAt: nowIso(),
   };
   store.data().users.push(user);

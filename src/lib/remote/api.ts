@@ -148,8 +148,26 @@ export function loginWithPhone(phone: string, code: string, challengeId: string,
   return request<AuthPayload>('/api/auth/phone', { method: 'POST', body: { phone, code, challengeId, nickname } });
 }
 
+const OAUTH_SUBJECT_KEY = 'tonglu-oauth-subject-v1';
+let oauthSubjectFallback = '';
+
+/** 每个浏览器一个随机演示身份，避免所有访客共用同一个第三方演示账号。 */
+function getOAuthSubject(): string {
+  try {
+    const saved = window.localStorage.getItem(OAUTH_SUBJECT_KEY);
+    if (saved && /^[A-Za-z0-9_-]{8,64}$/.test(saved)) return saved;
+    const created = crypto.randomUUID().replace(/-/g, '');
+    window.localStorage.setItem(OAUTH_SUBJECT_KEY, created);
+    return created;
+  } catch {
+    // localStorage 不可用时退化为当前页面会话内的固定标识
+    if (!oauthSubjectFallback) oauthSubjectFallback = crypto.randomUUID().replace(/-/g, '');
+    return oauthSubjectFallback;
+  }
+}
+
 export function loginWithProvider(provider: OAuthProvider): Promise<AuthPayload> {
-  return request<AuthPayload>('/api/auth/oauth', { method: 'POST', body: { provider } });
+  return request<AuthPayload>('/api/auth/oauth', { method: 'POST', body: { provider, subject: getOAuthSubject() } });
 }
 
 export function me(token: string): Promise<{ user: RemoteUser }> {

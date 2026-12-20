@@ -533,7 +533,7 @@ export function SyncPanel({ onToast }: { onToast: (msg: string) => void }) {
                   <span><strong>抖音授权登录</strong><small>演示授权 · 不跳转真实抖音</small></span>
                 </button>
               </div>
-              <p className="sync-hint">仅用于演示统一登录流程，不获取真实平台资料；同一平台会复用服务端创建的演示账号。正式上线需接入对应平台开放授权。</p>
+              <p className="sync-hint">仅用于演示统一登录流程，不获取真实平台资料；每个浏览器使用独立的演示账号，数据互不共享。正式上线需接入对应平台开放授权。</p>
             </div>
           )}
         </div>
