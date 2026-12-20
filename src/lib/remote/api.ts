@@ -194,6 +194,43 @@ export function parseActionWithAI(text: string): Promise<AiParseResult> {
   return request<AiParseResult>('/api/ai/parse-action', { method: 'POST', body: { text } });
 }
 
+/** 推荐理由候选卡：只传脱敏后的展示字段，排序仍由同路指数决定。 */
+export type AiCandidate = {
+  id: string;
+  title: string;
+  category: Category;
+  date: string;
+  time: string;
+  location: string;
+  current: number;
+  total: number;
+  score: number;
+  routeLabel?: string;
+};
+
+export type AiReasonResult =
+  | { source: 'ai'; model: string; reasons: Record<string, string> }
+  | { source: 'unavailable'; reason?: string };
+
+export function getRecommendReasons(input: { intent?: string; candidates: AiCandidate[] }): Promise<AiReasonResult> {
+  return request<AiReasonResult>('/api/ai/recommend-reasons', { method: 'POST', body: input });
+}
+
+export type AiEnrichResult =
+  | { source: 'ai'; model: string; draft: { steps: string[]; checklist: string[] } }
+  | { source: 'unavailable'; reason?: string };
+
+export function enrichActionWithAI(input: {
+  title: string;
+  category: Category;
+  description: string;
+  location: string;
+  date: string;
+  time: string;
+}): Promise<AiEnrichResult> {
+  return request<AiEnrichResult>('/api/ai/enrich-action', { method: 'POST', body: input });
+}
+
 export function me(token: string): Promise<{ user: RemoteUser }> {
   return request<{ user: RemoteUser }>('/api/auth/me', { token });
 }

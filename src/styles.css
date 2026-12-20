@@ -7876,3 +7876,74 @@ main > section:nth-of-type(4) {
     animation: none;
   }
 }
+
+/* —— AI 推荐理由与发布补全：轻量、明确标注，不喧宾夺主 —— */
+.ai-reason {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(46, 110, 245, 0.06);
+  color: #31517f;
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.ai-reason svg {
+  flex: none;
+  margin-top: 3px;
+  color: #2e6ef5;
+}
+
+.ai-reason-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 8px 12px;
+  border: 1px solid rgba(46, 110, 245, 0.35);
+  border-radius: 999px;
+  background: #fff;
+  color: #2e6ef5;
+  font-size: 13px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ai-reason-button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.ai-reason-note {
+  margin: 6px 0 12px;
+  color: #7a8296;
+  font-size: 12.5px;
+}
+
+.ai-enrich-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 10px 0;
+}
+
+.ai-enrich-row button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 12px;
+  border: 1px dashed rgba(46, 110, 245, 0.45);
+  border-radius: 8px;
+  background: rgba(46, 110, 245, 0.04);
+  color: #2e6ef5;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.ai-enrich-row small {
+  color: #7a8296;
+  font-size: 12px;
+}

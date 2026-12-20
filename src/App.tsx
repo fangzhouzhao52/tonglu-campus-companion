@@ -104,7 +104,7 @@ import {
 import type { EventSession } from './modules/eventlog';
 import { AssistantPanel } from './modules/assistant/AssistantPanel';
 import { parseIntent } from './modules/assistant/parseIntent';
-import { parseActionWithAI, sendReport } from './lib/remote/api';
+import { enrichActionWithAI, getRecommendReasons, parseActionWithAI, sendReport } from './lib/remote/api';
 import { getRemoteBase } from './lib/remote/config';
 import { getSession } from './lib/remote/token';
 import { applyUpdate, isStandalone, onUpdateAvailable, promptInstall } from './pwa';
@@ -498,7 +498,7 @@ function formatDeadline(dateStr: string, timeStr: string, now: Date = new Date()
   return `${prefix} ${time} 截止`;
 }
 
-function ActionCard({ action, onOpen }: { action: ActionItem; onOpen: (id: string) => void }) {
+function ActionCard({ action, onOpen, reason }: { action: ActionItem; onOpen: (id: string) => void; reason?: string }) {
   const status = actionStatus(action);
   const badge = action.joinStatus === 'host' && status !== 'closed' ? '我发起的' : statusLabel(action);
   const index = tongluIndex(action);
@@ -520,6 +520,7 @@ function ActionCard({ action, onOpen }: { action: ActionItem; onOpen: (id: strin
         <ArrowUpRight size={22} />
       </button>
       <p className="card-description">{action.description}</p>
+      {reason && <p className="ai-reason"><Sparkles size={13} /><span>{reason}</span></p>}
       {action.job && <div className="job-card-summary"><Briefcase size={17} /><div><strong>{action.job.organization}</strong><span>{action.job.compensation}</span></div></div>}
       <div className="card-tags">
         <span>{action.mode}</span>
@@ -581,6 +582,47 @@ function HomePage({
   const [assistOpen, setAssistOpen] = useState(false);
   const [nearbyOpen, setNearbyOpen] = useState(false);
   const [sortBy, setSortBy] = useState<'latest' | 'index' | 'progress' | 'urgent'>('latest');
+  const [aiReasons, setAiReasons] = useState<Record<string, string>>({});
+  const [reasonBusy, setReasonBusy] = useState(false);
+  const [reasonMsg, setReasonMsg] = useState('');
+  useEffect(() => {
+    setAiReasons({});
+    setReasonMsg('');
+  }, [category, search, sortBy]);
+
+  /** AI 只解释前 5 张候选卡为什么值得推荐，不改变同路指数排序。 */
+  async function explainRecommendations() {
+    const candidates = sorted.filter((action) => !tongluIndex(action).expired).slice(0, 5).map((action) => ({
+      id: action.id,
+      title: action.title,
+      category: action.category,
+      date: action.date,
+      time: action.time,
+      location: action.location,
+      current: action.current,
+      total: action.total,
+      score: tongluIndex(action).score,
+    }));
+    if (!candidates.length) {
+      setReasonMsg('当前没有可解读的卡片。');
+      return;
+    }
+    setReasonBusy(true);
+    setReasonMsg('');
+    try {
+      const result = await getRecommendReasons({ intent: search.trim(), candidates });
+      if (result.source === 'ai') {
+        setAiReasons(result.reasons);
+        setReasonMsg(`理由由 AI 大模型（${result.model}）生成，只解释推荐，不改变排序；事实以卡片字段为准。`);
+      } else {
+        setReasonMsg('服务端未配置 AI 或模型暂时不可用，仍按同路指数规则排序。');
+      }
+    } catch {
+      setReasonMsg('AI 解读请求失败，仍按同路指数规则排序。');
+    } finally {
+      setReasonBusy(false);
+    }
+  }
   const filtered = useMemo(() => actions.filter((action) => {
     const categoryMatch = category === '全部' || action.category === category;
     const keyword = search.trim().toLowerCase();
@@ -706,12 +748,18 @@ function HomePage({
             </select>
           </div>
           <label className="search-box"><Search size={18} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="搜目标或地点" aria-label="搜索行动卡" />{search && <button onClick={() => setSearch('')} aria-label="清空搜索" type="button"><X size={15} /></button>}</label>
+          {getRemoteBase() && (
+            <button type="button" className="ai-reason-button" onClick={explainRecommendations} disabled={reasonBusy}>
+              <Sparkles size={15} />{reasonBusy ? 'AI 解读中…' : 'AI 解读推荐'}
+            </button>
+          )}
         </div>
+        {reasonMsg && <p className="ai-reason-note">{reasonMsg}</p>}
 
         <div className="square-layout">
           <div>
             {sorted.length ? (
-              <div className="action-grid">{sorted.map((action) => <ActionCard key={action.id} action={action} onOpen={onOpen} />)}</div>
+              <div className="action-grid">{sorted.map((action) => <ActionCard key={action.id} action={action} onOpen={onOpen} reason={aiReasons[action.id]} />)}</div>
             ) : (
               <div className="empty-state"><Search size={30} /><h3>还没找到这张行动卡</h3><p>换个关键词，或者成为第一个发起的人。</p><button className="button button-primary" onClick={() => onPublish(search)}>发起这次同路</button></div>
             )}
@@ -803,6 +851,8 @@ function PublishPage({ initialInput, onCancel, onPublish }: { initialInput: Publ
   const [ideaSource, setIdeaSource] = useState<'local' | 'ai'>('local');
   const [aiModel, setAiModel] = useState('');
   const [aiPending, setAiPending] = useState(false);
+  const [enrichBusy, setEnrichBusy] = useState(false);
+  const [enrichMsg, setEnrichMsg] = useState('');
   const draftRef = useRef(draft);
   const initialDraftRef = useRef(JSON.stringify(init.value));
   useEffect(() => {
@@ -847,6 +897,36 @@ function PublishPage({ initialInput, onCancel, onPublish }: { initialInput: Publ
   ].filter(Boolean).length;
   const stepCount = draft.steps.filter((item) => item.trim()).length;
   const checklistCount = draft.checklist.split(/[\n，,]/).map((item) => item.trim()).filter(Boolean).length;
+
+  /** AI 发布补全：只填空白字段，已写好的步骤/清单不被覆盖。 */
+  async function enrichWithAI() {
+    setEnrichBusy(true);
+    setEnrichMsg('');
+    try {
+      const result = await enrichActionWithAI({
+        title: draft.title,
+        category: draft.category,
+        description: draft.description,
+        location: draft.location,
+        date: draft.date,
+        time: draft.time,
+      });
+      if (result.source === 'ai') {
+        setDraft((prev) => ({
+          ...prev,
+          steps: prev.steps.some((item) => item.trim()) ? prev.steps : result.draft.steps,
+          checklist: prev.checklist.trim() ? prev.checklist : result.draft.checklist.join('\n'),
+        }));
+        setEnrichMsg(`已由 AI 大模型（${result.model}）补全空白字段，请核对后再发布。`);
+      } else {
+        setEnrichMsg('服务端未配置 AI 或模型暂时不可用，可先使用模板步骤与清单。');
+      }
+    } catch {
+      setEnrichMsg('AI 补全请求失败，可手动填写或使用模板。');
+    } finally {
+      setEnrichBusy(false);
+    }
+  }
 
   useEffect(() => {
     if (error) errorRef.current?.focus();
@@ -950,6 +1030,12 @@ function PublishPage({ initialInput, onCancel, onPublish }: { initialInput: Publ
 
           <details className="publish-extra">
             <summary><span>同行步骤与行前清单</span><small>{stepCount} 步{checklistCount ? ` · ${checklistCount} 项` : ''}，已按模板生成</small><ChevronDown size={17} /></summary>
+            {getRemoteBase() && (
+              <div className="ai-enrich-row">
+                <button type="button" onClick={enrichWithAI} disabled={enrichBusy}><Sparkles size={14} />{enrichBusy ? 'AI 补全中…' : 'AI 补全空白步骤与清单'}</button>
+                {enrichMsg && <small>{enrichMsg}</small>}
+              </div>
+            )}
             <div className="publish-extra-body">
               <div className="field"><span>同行步骤</span><div className="plan-fields">{draft.steps.map((item, index) => <label key={index}><span>{index + 1}</span><input value={item} onChange={(event) => { const nextSteps = [...draft.steps]; nextSteps[index] = event.target.value; update('steps', nextSteps); }} /></label>)}</div></div>
               <label className="field"><span>行前清单 <small>选填，用逗号或换行分隔</small></span><textarea rows={3} value={draft.checklist} onChange={(event) => update('checklist', event.target.value)} placeholder={'校园卡，相关材料\n想问清楚的三个问题'} /></label>

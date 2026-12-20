@@ -1341,3 +1341,93 @@ test('AI 一句话成卡：模型成功返回结构化草稿，模型异常时�
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('AI 推荐理由与发布补全：只解释不排序、字段白名单、未配置回退', async () => {
+  // 未配置模型：两个能力都必须明确 unavailable，不能假装成功
+  const noKeyReason = await api(server.baseUrl, 'POST', '/api/ai/recommend-reasons', {
+    body: { candidates: [{ id: 'a1', title: '一起去事务中心' }] },
+  });
+  assert.equal(noKeyReason.json.data.source, 'unavailable');
+  assert.equal(noKeyReason.json.data.reason, 'NOT_CONFIGURED');
+  const noKeyEnrich = await api(server.baseUrl, 'POST', '/api/ai/enrich-action', {
+    body: { title: '一起去事务中心' },
+  });
+  assert.equal(noKeyEnrich.json.data.source, 'unavailable');
+
+  const fake = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (chunk) => { body += chunk; });
+    req.on('end', () => {
+      const payload = JSON.parse(body || '{}');
+      const prompt = payload?.messages?.[0]?.content || '';
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      if (prompt.includes('推荐解释助手')) {
+        res.end(JSON.stringify({
+          choices: [{
+            message: {
+              content: JSON.stringify({
+                reasons: [
+                  { id: 'a1', reason: '你们都要去事务中心，时间接近，路线同向，值得现在加入。' },
+                  // 模型编造的候选外 id 必须被丢弃
+                  { id: 'ghost', reason: '这张卡不存在。' },
+                ],
+              }),
+            },
+          }],
+        }));
+        return;
+      }
+      res.end(JSON.stringify({
+        choices: [{
+          message: {
+            content: JSON.stringify({
+              steps: ['在集合点核对人员与材料', '一起前往事务中心办理', '结束后互报平安并留一句战报'],
+              checklist: ['校园卡与相关材料', '夜间结伴并注意照明'],
+            }),
+          },
+        }],
+      }));
+    });
+  });
+  await new Promise((resolve) => fake.listen(0, '127.0.0.1', resolve));
+  const fakeBase = `http://127.0.0.1:${fake.address().port}`;
+
+  const dir = makeTempDataDir();
+  const srv = await startServer(dir, { AI_API_KEY: 'test-ai-key', AI_BASE_URL: fakeBase, AI_MODEL: 'fake-model' });
+  try {
+    const reasons = await api(srv.baseUrl, 'POST', '/api/ai/recommend-reasons', {
+      body: {
+        intent: '准备去事务中心办材料',
+        candidates: [
+          { id: 'a1', title: '一起去事务中心', category: '办事同行', date: '2026-12-21', time: '14:30', location: '事务中心', current: 1, total: 3, score: 80 },
+        ],
+      },
+    });
+    assert.equal(reasons.status, 200);
+    assert.equal(reasons.json.data.source, 'ai');
+    assert.match(reasons.json.data.reasons.a1, /事务中心/);
+    assert.equal(reasons.json.data.reasons.ghost, undefined);
+
+    const emptyCandidates = await api(srv.baseUrl, 'POST', '/api/ai/recommend-reasons', { body: { candidates: [] } });
+    assert.equal(emptyCandidates.status, 400);
+    assert.equal(emptyCandidates.json.error.code, 'INVALID_CANDIDATES');
+
+    const enrich = await api(srv.baseUrl, 'POST', '/api/ai/enrich-action', {
+      body: { title: '一起去事务中心', category: '办事同行', description: '一起咨询材料', location: '事务中心', date: '2026-12-21', time: '14:30' },
+    });
+    assert.equal(enrich.status, 200);
+    assert.equal(enrich.json.data.source, 'ai');
+    assert.equal(enrich.json.data.draft.steps.length, 3);
+    assert.equal(enrich.json.data.draft.checklist.length, 2);
+
+    const badEnrich = await api(srv.baseUrl, 'POST', '/api/ai/enrich-action', { body: { title: '' } });
+    assert.equal(badEnrich.status, 400);
+  } finally {
+    await srv.stop();
+    if (fake.listening) {
+      fake.closeAllConnections();
+      await new Promise((resolve) => fake.close(resolve));
+    }
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
