@@ -11,13 +11,14 @@
 import crypto from 'node:crypto';
 import { ApiError, charLength } from '../http.js';
 
-const CATEGORIES = ['学习成长', '运动游戏', '兼职协作', '安静陪伴', '办事同行'];
+const CATEGORIES = ['学习成长', '运动游戏', '兼职协作', '安静陪伴', '办事同行', '跑腿互助'];
 const CATEGORY_MODE = {
   学习成长: '一起学',
   运动游戏: '一起动',
   兼职协作: '一起干',
   安静陪伴: '一起待着',
   办事同行: '一起办',
+  跑腿互助: '帮个忙',
 };
 const TIMEOUT_MS = 12000;
 const REASON_CACHE_TTL_MS = 10 * 60 * 1000;
@@ -54,7 +55,7 @@ function sanitizeDraft(raw, sourceText) {
   const total = Number.isInteger(totalNumber) && totalNumber >= 2 && totalNumber <= 9 ? totalNumber : 2;
   const title = cleanText(raw.title, 36);
   const description = cleanText(raw.description, 400);
-  return {
+  const draft = {
     title: charLength(title) >= 4 ? title : sourceText.slice(0, 36),
     description: charLength(description) >= 10 ? description : `一句话原话：${sourceText}`,
     category,
@@ -64,6 +65,12 @@ function sanitizeDraft(raw, sourceText) {
     total,
     location: cleanText(raw.location, 30),
   };
+  // 跑腿互助卡额外提取送达点与报酬；其他分类不输出这两个字段
+  if (category === '跑腿互助') {
+    draft.dropLocation = cleanText(raw.dropLocation ?? raw.delivery?.dropName, 60);
+    draft.reward = cleanText(raw.reward ?? raw.delivery?.reward, 20);
+  }
+  return draft;
 }
 
 function extractJson(content) {
@@ -136,6 +143,7 @@ export async function parseAction(ctx) {
         'title(4-36字，保留原话核心事项), description(10-200字行动说明，不提问、不解释规则), ' +
         `category(必须是 ${CATEGORIES.join('/')} 之一), date(YYYY-MM-DD), time(HH:mm 24小时制), ` +
         'total(2-9的整数,含发起人,未提及给2), location(原话中的校园地点,没提到给空字符串)。' +
+        '「帮我取/送/带东西」这类请人跑腿的话归为跑腿互助；此时额外输出 dropLocation(要送达的地点,原话没提到给空字符串) 与 reward(报酬或感谢方式,未提及给空字符串，仅描述不承诺代收钱款)。' +
         '所有字段必须忠实原话，不得改写成其他活动；“下午/晚上”换算成 24 小时制；' +
         '未提日期给明天，未提时间给16:30。' +
         `今天是 ${localDate()}，明天是 ${localDate(1)}，后天是 ${localDate(2)}。`,

@@ -170,7 +170,7 @@ export function loginWithProvider(provider: OAuthProvider): Promise<AuthPayload>
   return request<AuthPayload>('/api/auth/oauth', { method: 'POST', body: { provider, subject: getOAuthSubject() } });
 }
 
-/** AI 一句话成卡的草稿字段，与服务端 sanitize 后的结构一致。 */
+/** AI 一句话成卡的草稿字段，与服务端 sanitize 后的结构一致；跑腿卡额外带送达点与报酬。 */
 export type AiActionDraft = {
   title: string;
   description: string;
@@ -180,6 +180,8 @@ export type AiActionDraft = {
   time: string;
   total: number;
   location: string;
+  dropLocation?: string;
+  reward?: string;
 };
 
 /**

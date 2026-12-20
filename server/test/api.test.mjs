@@ -472,6 +472,36 @@ test('信用门槛：minCredit 正常保存、非法值收敛', async () => {
   assert.equal(removed.status, 200);
 });
 
+test('跑腿互助：delivery 正常保存，空 delivery 不覆盖已有值', async () => {
+  const created = await api(server.baseUrl, 'POST', '/api/actions', {
+    token: alice.token,
+    body: { action: makeAction({
+      id: 'act_local_errand1',
+      title: '帮我取快递送到宿舍楼下',
+      category: '跑腿互助',
+      delivery: { dropName: '桂六楼下前台', drop: { lng: 114.36, lat: 30.53, address: '宿舍区' }, reward: '5 元当面结' },
+    }) },
+  });
+  assert.equal(created.status, 201);
+  assert.deepEqual(created.json.data.action.delivery, {
+    dropName: '桂六楼下前台',
+    reward: '5 元当面结',
+    drop: { lng: 114.36, lat: 30.53, address: '宿舍区' },
+  });
+
+  // 空白 delivery 在 normalize 后不产生字段，PATCH 不会清掉已有 delivery
+  const patched = await api(server.baseUrl, 'PATCH', '/api/actions/act_local_errand1', {
+    token: alice.token,
+    body: { patch: { delivery: { dropName: '  ', reward: '' } } },
+  });
+  assert.equal(patched.status, 200);
+  assert.equal(patched.json.data.action.delivery.dropName, '桂六楼下前台');
+
+  // 测试自清理
+  const removed = await api(server.baseUrl, 'DELETE', '/api/actions/act_local_errand1', { token: alice.token });
+  assert.equal(removed.status, 200);
+});
+
 test('别人用同 id 覆盖 → 403 FORBIDDEN', async () => {
   const registered = await api(server.baseUrl, 'POST', '/api/auth/register', {
     body: { username: 'bob_campus', password: 'pass123456' },

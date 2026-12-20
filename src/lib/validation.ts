@@ -1,9 +1,9 @@
 import type { MapPoint } from '../Amap';
-import type { Accent, ActionItem, Category, JoinStatus } from './types';
+import type { Accent, ActionItem, Category, ErrandDelivery, JoinStatus } from './types';
 import { receiptFromLegacy, sanitizeReceipt } from '../modules/receipt';
 import { tomorrow } from './utils';
 
-const categoryNames: Category[] = ['办事同行', '学习成长', '运动游戏', '安静陪伴', '兼职协作'];
+const categoryNames: Category[] = ['办事同行', '学习成长', '运动游戏', '安静陪伴', '兼职协作', '跑腿互助'];
 const joinStatuses: JoinStatus[] = ['none', 'requested', 'host'];
 const accents: Accent[] = ['lime', 'peach', 'blue', 'lavender'];
 const accentForCategory: Record<Category, Accent> = {
@@ -12,6 +12,7 @@ const accentForCategory: Record<Category, Accent> = {
   运动游戏: 'lavender',
   安静陪伴: 'peach',
   兼职协作: 'lime',
+  跑腿互助: 'peach',
 };
 
 export function isDateString(value: unknown): value is string {
@@ -64,6 +65,7 @@ export function sanitizeAction(raw: unknown): ActionItem | null {
     compensation: cleanText(rawJob.compensation, '报酬待确认').slice(0, 60),
     settlement: cleanText(rawJob.settlement, '结算方式待确认').slice(0, 60),
   } : undefined;
+  const delivery = sanitizeDelivery(item.delivery, category);
   const receipt = sanitizeReceipt(item.receipt, total) ?? receiptFromLegacy({
     id,
     total,
@@ -103,7 +105,19 @@ export function sanitizeAction(raw: unknown): ActionItem | null {
     cancelledAt: typeof item.cancelledAt === 'string' && !Number.isNaN(new Date(item.cancelledAt).getTime()) ? item.cancelledAt : undefined,
     userCreated: item.userCreated === true,
     job,
+    delivery,
   };
+}
+
+/** 跑腿互助的送达信息清洗：非跑腿卡一律丢弃；字段非法时逐项兜底，全空则不保留。 */
+function sanitizeDelivery(raw: unknown, category: Category): ErrandDelivery | undefined {
+  if (category !== '跑腿互助' || !raw || typeof raw !== 'object') return undefined;
+  const item = raw as Record<string, unknown>;
+  const dropName = cleanText(item.dropName).slice(0, 60);
+  const drop = sanitizeMapPoint(item.drop);
+  const reward = cleanText(item.reward).slice(0, 20);
+  if (!dropName && !drop && !reward) return undefined;
+  return { dropName, ...(drop ? { drop } : {}), reward };
 }
 
 export function meetCodeFor(id: string) {

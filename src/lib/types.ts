@@ -1,7 +1,7 @@
 import type { LucideIcon } from 'lucide-react';
 import type { MapPoint } from '../Amap';
 
-export type Category = '办事同行' | '学习成长' | '运动游戏' | '安静陪伴' | '兼职协作';
+export type Category = '办事同行' | '学习成长' | '运动游戏' | '安静陪伴' | '兼职协作' | '跑腿互助';
 export type View = 'home' | 'publish' | 'detail' | 'me' | 'events' | 'event' | 'inbox' | 'trust' | 'about';
 export type JoinStatus = 'none' | 'requested' | 'host';
 export type Accent = 'lime' | 'peach' | 'blue' | 'lavender';
@@ -50,6 +50,13 @@ export type JobDetails = {
   settlement: string;
 };
 
+/** 跑腿互助的送达信息：dropName 为送达点文字描述，drop 为高德选点（未选点时可缺省），reward 为报酬说明（仅文字展示）。 */
+export type ErrandDelivery = {
+  dropName: string;
+  drop?: MapPoint;
+  reward: string;
+};
+
 /** 完成回执：所有「完成 / 到场」记录的唯一事实源。 */
 export type ReceiptOutcome = 'done' | 'partial' | 'missed';
 
@@ -96,6 +103,8 @@ export type ActionItem = {
   cancelledAt?: string;
   userCreated?: boolean;
   job?: JobDetails;
+  /** 跑腿互助卡专有：送达点与报酬说明。 */
+  delivery?: ErrandDelivery;
   /** 发起人设置的参与信用门槛；不设置表示不限。 */
   minCredit?: number;
 };
@@ -117,6 +126,10 @@ export type Draft = {
   compensation: string;
   settlement: string;
   jobSafetyConfirmed: boolean;
+  /** 跑腿互助：送达点（文字 + 高德选点）与报酬说明。 */
+  dropLocation: string;
+  dropPoint: MapPoint | null;
+  reward: string;
   /** 参与信用门槛；undefined 表示不限。 */
   minCredit?: number;
 };

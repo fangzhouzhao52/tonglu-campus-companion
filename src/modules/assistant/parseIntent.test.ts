@@ -59,6 +59,21 @@ describe('parseIntent 一句话生成草稿', () => {
     expect(parseIntent('周末去做家教兼职', NOW)!.category).toBe('兼职协作');
   });
 
+  it('帮我取快递归入跑腿互助', () => {
+    const r = parseIntent('帮我取快递，送到宿舍楼下', NOW)!;
+    expect(r.category).toBe('跑腿互助');
+    expect(r.mode).toBe('帮个忙');
+  });
+
+  it('带饭、代取等说法也归入跑腿互助', () => {
+    expect(parseIntent('中午帮我带饭到桂六', NOW)!.category).toBe('跑腿互助');
+    expect(parseIntent('帮我代取一下外卖', NOW)!.category).toBe('跑腿互助');
+  });
+
+  it('一起办事的快递场景仍是办事同行', () => {
+    expect(parseIntent('一起去快递站取件', NOW)!.category).toBe('办事同行');
+  });
+
   it('标题去掉时间与人数词', () => {
     const r = parseIntent('明天下午三点去图书馆自习，两个人', NOW)!;
     expect(r.title).not.toContain('明天');

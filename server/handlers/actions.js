@@ -53,6 +53,16 @@ function normalizeJob(value) {
   };
 }
 
+/** 跑腿互助卡的送达信息：送达点文字 + 可选坐标 + 报酬说明（仅文字展示，平台不经手资金）。 */
+function normalizeDelivery(value) {
+  if (!isPlainObject(value)) return undefined;
+  const drop = normalizePoint(value.drop);
+  const dropName = truncate(str(value.dropName).trim(), 120);
+  const reward = truncate(str(value.reward).trim(), 80);
+  if (!dropName && !drop && !reward) return undefined;
+  return { dropName, reward, ...(drop ? { drop } : {}) };
+}
+
 const FIELD_NORMALIZERS = {
   title: (v) => truncate(str(v), 120),
   description: (v) => truncate(str(v), 2000),
@@ -93,6 +103,10 @@ function normalizeFields(input, mode) {
   if (Object.hasOwn(input, 'job')) {
     const job = normalizeJob(input.job);
     if (job) out.job = job;
+  }
+  if (Object.hasOwn(input, 'delivery')) {
+    const delivery = normalizeDelivery(input.delivery);
+    if (delivery) out.delivery = delivery;
   }
   return out;
 }
@@ -166,6 +180,7 @@ export function createAction(ctx) {
     ownerName: ctx.user.username,
     host: normalizeHost(input.host, ctx.user.username),
     job: normalizeJob(input.job),
+    delivery: normalizeDelivery(input.delivery),
     participants: [],
     createdAt: timestamp,
     updatedAt: timestamp,

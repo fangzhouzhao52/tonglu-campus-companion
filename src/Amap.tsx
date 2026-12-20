@@ -222,11 +222,16 @@ export function LocationPicker({
   point,
   onChange,
   isJob,
+  labelText,
+  placeholderText,
 }: {
   value: string;
   point: MapPoint | null;
   onChange: (location: string, point: MapPoint | null) => void;
   isJob: boolean;
+  /** 覆盖默认标签文案（如跑腿卡的「取货地点 / 送达地点」）。 */
+  labelText?: string;
+  placeholderText?: string;
 }) {
   const apiRef = useRef<AmapApi | null>(null);
   const autoCompleteRef = useRef<InstanceType<AmapApi['AutoComplete']> | null>(null);
@@ -346,16 +351,18 @@ export function LocationPicker({
     });
   }
 
+  const label = labelText ?? (isJob ? '工作地点' : '主要地点');
+  const placeholder = placeholderText ?? (isJob ? '搜索可核实的门店或工作场所' : '搜索校园、建筑或公共场所');
   return (
     <div className="field location-picker">
-      <span>{isJob ? '工作地点' : '主要地点'} <b>必填</b>{amapConfigured && <small>搜索真实地点或在地图上选点</small>}</span>
+      <span>{label} <b>必填</b>{amapConfigured && <small>搜索真实地点或在地图上选点</small>}</span>
       <div className="input-with-icon location-search-input">
         <MapPin size={18} />
         <input
           value={value}
           onChange={(event) => changeText(event.target.value)}
-          placeholder={isJob ? '搜索可核实的门店或工作场所' : '搜索校园、建筑或公共场所'}
-          aria-label={isJob ? '工作地点' : '主要地点'}
+          placeholder={placeholder}
+          aria-label={label}
           role="combobox"
           aria-autocomplete="list"
           aria-expanded={tips.length > 0}

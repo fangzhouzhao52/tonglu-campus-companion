@@ -28,6 +28,7 @@ import {
   MapPin,
   Minus,
   Moon,
+  Package,
   Pause,
   Play,
   Plus,
@@ -119,6 +120,7 @@ const categories: { name: Category; icon: LucideIcon; note: string }[] = [
   { name: '运动游戏', icon: Dumbbell, note: '轻量开局，不设高手门槛' },
   { name: '安静陪伴', icon: Coffee, note: '不必热聊，也有人在场' },
   { name: '兼职协作', icon: Briefcase, note: '主体、报酬、结算先写清' },
+  { name: '跑腿互助', icon: Package, note: '取哪、送哪、报酬先说清' },
 ];
 
 const eventTemplates: EventTemplate[] = [
@@ -280,6 +282,27 @@ const demoActions: ActionItem[] = [
     job: { organization: '校园书店（演示主体）', compensation: '20 元/小时，预计 3 小时', settlement: '工作完成后由发布主体当日结算' },
   },
   {
+    id: 'errand-pickup',
+    title: '帮我取快递：菜鸟驿站送到宿舍楼下',
+    description: '今天满课，快递在驿站放了一天了。想找一位顺路的同学帮忙取件带回来，送到宿舍楼下前台就好，报酬 5 元当面结清。',
+    category: '跑腿互助',
+    date: dateAfter(0),
+    time: '17:40',
+    location: '菜鸟驿站（校内店）',
+    locationPoint: { lng: 114.3652, lat: 30.5326, address: '武汉市洪山区 · 演示坐标' },
+    meetingPoint: '驿站门口碰面，出示取件码截图',
+    current: 1,
+    total: 2,
+    host: { name: '方同学', initials: '方', meta: '大一 · 满课求顺路帮忙' },
+    mode: '帮个忙',
+    tags: ['顺路就好', '当面点清', '报酬面结'],
+    steps: ['17:40 驿站门口碰面，核对取件码与包裹大小', '顺路带回校园，送到宿舍楼下前台当面点清', '报酬 5 元当面结清，互不拖欠'],
+    checklist: ['取件码截图', '包裹不大不重，超过 5 公斤请发起人自取', '贵重包裹建议当面拆验'],
+    accent: 'peach',
+    joinStatus: 'none',
+    delivery: { dropName: '桂花园宿舍 6 栋楼下前台', drop: { lng: 114.3598, lat: 30.5352, address: '武汉市洪山区 · 演示坐标' }, reward: '5 元，当面结清' },
+  },
+  {
     id: 'library',
     title: '今晚图书馆，写完这 800 字',
     description: '不组团讨论，不互相监督手机。只是坐在同一张桌子旁，各自专注 90 分钟，结束时报个完成进度。',
@@ -387,6 +410,7 @@ const accentForCategory: Record<Category, Accent> = {
   运动游戏: 'lavender',
   安静陪伴: 'peach',
   兼职协作: 'lime',
+  跑腿互助: 'peach',
 };
 
 function emptyDraft(input: PublishInput = ''): Draft {
@@ -409,6 +433,9 @@ function emptyDraft(input: PublishInput = ''): Draft {
     compensation: '',
     settlement: '',
     jobSafetyConfirmed: false,
+    dropLocation: '',
+    dropPoint: null,
+    reward: '',
     minCredit: undefined,
   };
 }
@@ -486,6 +513,16 @@ function JobFacts({ job }: { job: JobDetails }) {
       <div><span>发布主体</span><strong>{job.organization}</strong></div>
       <div><span>报酬标准</span><strong>{job.compensation}</strong></div>
       <div><span>结算方式</span><strong>{job.settlement}</strong></div>
+    </div>
+  );
+}
+
+function ErrandFacts({ location, dropName, reward }: { location?: string; dropName?: string; reward?: string }) {
+  return (
+    <div className="job-facts">
+      <div><span>取货点</span><strong>{location || '待填写'}</strong></div>
+      <div><span>送达点</span><strong>{dropName || '待填写'}</strong></div>
+      <div><span>报酬</span><strong>{reward || '当面结清'}</strong></div>
     </div>
   );
 }
@@ -816,7 +853,8 @@ function PublishPreview({ draft }: { draft: Draft }) {
         <h3>{draft.title || '你还没写下这次的小目标'}</h3>
         <p>{draft.description || '用一两句话告诉同路的人：要做什么、怎么同行，以及需不需要聊天。'}</p>
         {draft.category === '兼职协作' && <JobFacts job={{ organization: draft.organization || '发布主体待填写', compensation: draft.compensation || '报酬标准待填写', settlement: draft.settlement || '结算方式待填写' }} />}
-        <div className="card-tags"><span>{draft.mode}</span><span>{draft.category === '兼职协作' ? '无押金' : '新手友好'}</span></div>
+        {draft.category === '跑腿互助' && <ErrandFacts location={draft.location} dropName={draft.dropLocation} reward={draft.reward} />}
+        <div className="card-tags"><span>{draft.mode}</span><span>{draft.category === '兼职协作' ? '无押金' : draft.category === '跑腿互助' ? '当面点清' : '新手友好'}</span></div>
         <div className="preview-route"><Route size={20} /><div><strong>{draft.location || '在哪里碰头？'}</strong><span>{formatDate(draft.date)} · {draft.time}</span></div></div>
         <div className="preview-bottom"><div className="host-inline"><Avatar initials="我" small /><strong>我</strong></div><span><UsersRound size={15} />1/{draft.total}</span></div>
       </div>
@@ -890,6 +928,7 @@ function PublishPage({ initialInput, onCancel, onPublish }: { initialInput: Publ
   const errorRef = useRef<HTMLDivElement>(null);
   const template = typeof initialInput === 'string' ? undefined : initialInput;
   const isJob = draft.category === '兼职协作';
+  const isErrand = draft.category === '跑腿互助';
   const today = localDateString(new Date());
   const filledCount = [
     draft.title.trim().length >= 4,
@@ -944,6 +983,7 @@ function PublishPage({ initialInput, onCancel, onPublish }: { initialInput: Publ
     if (draft.title.trim().length < 4) return '再具体一点吧，目标至少写 4 个字。';
     if (draft.description.trim().length < 10) return '补充一句同行方式或注意事项，让同伴知道会发生什么。';
     if (isJob && (!draft.organization.trim() || !draft.compensation.trim() || !draft.settlement.trim())) return '发布兼职前，请填写发布主体、报酬标准和结算方式。';
+    if (isErrand && !draft.dropLocation.trim()) return '补一个送达地点，让帮忙的同学知道送到哪。';
     if (!draft.date || !draft.time) return '补上出发日期和开始时间。';
     if (draft.date < today) return '出发日期已经过去，请选择今天或之后的日期。';
     if (!draft.location.trim()) return '写下主要地点，方便同伴判断远近。';
@@ -955,7 +995,7 @@ function PublishPage({ initialInput, onCancel, onPublish }: { initialInput: Publ
   function publish() {
     const message = validate();
     if (message) return setError(message);
-    const scan = scanText([draft.title, draft.description, draft.location, draft.meetingPoint, draft.organization, ...draft.steps].join(' '));
+    const scan = scanText([draft.title, draft.description, draft.location, draft.dropLocation, draft.meetingPoint, draft.reward, draft.organization, ...draft.steps].join(' '));
     if (scan.blocked.length) return setError(describeScan(scan.blocked, scan.warns));
     const action: ActionItem = {
       id: `my-action-${Date.now()}`,
@@ -971,13 +1011,14 @@ function PublishPage({ initialInput, onCancel, onPublish }: { initialInput: Publ
       total: draft.total,
       host: { name: '我', initials: '我', meta: '首次发起 · 本机演示身份' },
       mode: draft.mode,
-      tags: isJob ? ['无押金', '不代付', '线下核实'] : ['新手友好', '边界清晰'],
+      tags: isJob ? ['无押金', '不代付', '线下核实'] : isErrand ? ['当面点清', '报酬面结', '随时可取消'] : ['新手友好', '边界清晰'],
       steps: draft.steps.map((item) => item.trim()).filter(Boolean),
       checklist: draft.checklist.split(/[\n，,]/).map((item) => item.trim()).filter(Boolean),
       accent: accentForCategory[draft.category],
       joinStatus: 'host',
       userCreated: true,
       job: isJob ? { organization: draft.organization.trim(), compensation: draft.compensation.trim(), settlement: draft.settlement.trim() } : undefined,
+      delivery: isErrand ? { dropName: draft.dropLocation.trim(), ...(draft.dropPoint ? { drop: draft.dropPoint } : {}), reward: draft.reward.trim() } : undefined,
       minCredit: draft.minCredit,
     };
     onPublish(action);
@@ -1000,9 +1041,9 @@ function PublishPage({ initialInput, onCancel, onPublish }: { initialInput: Publ
       <div className="publish-layout">
         <div className="form-paper">
           <div className="form-block">
-            <div className="form-step-heading"><span>01</span><div><h2>{isJob ? '这份兼职，需要一起做什么？' : '这次，想一起做什么？'}</h2><p>{isJob ? '把工作、报酬和结算写清楚，再邀请同学申请。' : '具体的小目标，比宽泛的“找搭子”更容易得到回应。'}</p></div></div>
-            <label className="field"><span>{isJob ? '兼职标题' : '行动标题'} <b>必填</b></span><input value={draft.title} onChange={(event) => update('title', event.target.value)} placeholder={isJob ? '例如：校园书店周末整理兼职，3 小时' : '例如：周六下午，一起去问清交换生材料'} maxLength={36} /><small>{draft.title.length}/36</small></label>
-            <div className="field"><span>选择一种同行方式</span><div className="category-chips">{categories.map((item) => { const Icon = item.icon; return <button type="button" key={item.name} className={draft.category === item.name ? 'selected' : ''} onClick={() => { update('category', item.name); update('mode', item.name === '学习成长' ? '一起学习' : item.name === '运动游戏' ? '互相提醒' : item.name === '安静陪伴' ? '安静陪伴' : item.name === '兼职协作' ? '兼职协作' : '一起办'); }} aria-pressed={draft.category === item.name}><Icon size={15} />{item.name}</button>; })}</div></div>
+            <div className="form-step-heading"><span>01</span><div><h2>{isJob ? '这份兼职，需要一起做什么？' : isErrand ? '这次，想请哪位同学帮个忙？' : '这次，想一起做什么？'}</h2><p>{isJob ? '把工作、报酬和结算写清楚，再邀请同学申请。' : isErrand ? '取什么、送到哪、怎么谢，一件事一件事写清楚。' : '具体的小目标，比宽泛的“找搭子”更容易得到回应。'}</p></div></div>
+            <label className="field"><span>{isJob ? '兼职标题' : isErrand ? '跑腿标题' : '行动标题'} <b>必填</b></span><input value={draft.title} onChange={(event) => update('title', event.target.value)} placeholder={isJob ? '例如：校园书店周末整理兼职，3 小时' : isErrand ? '例如：帮我取快递，驿站送到宿舍楼下' : '例如：周六下午，一起去问清交换生材料'} maxLength={36} /><small>{draft.title.length}/36</small></label>
+            <div className="field"><span>选择一种同行方式</span><div className="category-chips">{categories.map((item) => { const Icon = item.icon; return <button type="button" key={item.name} className={draft.category === item.name ? 'selected' : ''} onClick={() => { update('category', item.name); update('mode', item.name === '学习成长' ? '一起学习' : item.name === '运动游戏' ? '互相提醒' : item.name === '安静陪伴' ? '安静陪伴' : item.name === '兼职协作' ? '兼职协作' : item.name === '跑腿互助' ? '帮个忙' : '一起办'); }} aria-pressed={draft.category === item.name}><Icon size={15} />{item.name}</button>; })}</div></div>
             {isJob && (
               <div className="job-publish-fields">
                 <div className="job-fields-heading"><Briefcase size={19} /><div><strong>兼职关键信息</strong><p>三项均需填写，不使用“面议”“事后结算”等模糊表述。</p></div></div>
@@ -1012,8 +1053,8 @@ function PublishPage({ initialInput, onCancel, onPublish }: { initialInput: Publ
                 <div className="job-form-warning"><ShieldAlert size={19} /><p>本原型不审核主体资质，也不经手合同或报酬。不得向同学收取报名费、押金、培训费，或要求刷单、代付款。</p></div>
               </div>
             )}
-            <label className="field"><span>{isJob ? '工作内容与要求' : '补充说明'} <b>必填</b></span><textarea value={draft.description} onChange={(event) => update('description', event.target.value)} placeholder={isJob ? '说明具体工作、预计时长、技能要求，以及需要提前核实的安排……' : '说说要做什么、同行时需要聊天吗，以及有没有需要提前知道的边界……'} rows={4} maxLength={240} /><small>{draft.description.length}/240</small></label>
-            <div className="field"><span>{isJob ? '这次如何分工？' : '你更期待哪种相处？'}</span><div className="mode-options">{(isJob ? ['兼职协作', '按分工配合', '互相提醒'] : ['一起办', '一起学习', '安静陪伴', '互相提醒']).map((mode) => <button type="button" key={mode} className={draft.mode === mode ? 'selected' : ''} onClick={() => update('mode', mode)} aria-pressed={draft.mode === mode}>{mode}</button>)}</div></div>
+            <label className="field"><span>{isJob ? '工作内容与要求' : isErrand ? '帮什么忙、怎么谢' : '补充说明'} <b>必填</b></span><textarea value={draft.description} onChange={(event) => update('description', event.target.value)} placeholder={isJob ? '说明具体工作、预计时长、技能要求，以及需要提前核实的安排……' : isErrand ? '写清取什么、送到哪、包裹大小，以及报酬与当面结算方式……' : '说说要做什么、同行时需要聊天吗，以及有没有需要提前知道的边界……'} rows={4} maxLength={240} /><small>{draft.description.length}/240</small></label>
+            <div className="field"><span>{isJob ? '这次如何分工？' : isErrand ? '这是哪种帮忙？' : '你更期待哪种相处？'}</span><div className="mode-options">{(isJob ? ['兼职协作', '按分工配合', '互相提醒'] : isErrand ? ['帮个忙', '顺路捎带', '专程跑腿'] : ['一起办', '一起学习', '安静陪伴', '互相提醒']).map((mode) => <button type="button" key={mode} className={draft.mode === mode ? 'selected' : ''} onClick={() => update('mode', mode)} aria-pressed={draft.mode === mode}>{mode}</button>)}</div></div>
           </div>
 
           <div className="form-block">
@@ -1024,9 +1065,19 @@ function PublishPage({ initialInput, onCancel, onPublish }: { initialInput: Publ
               <div className="field"><span>{isJob ? '需要几位参与者' : '需要几位同行者'}<small>含发起人</small></span><div className="number-stepper"><button type="button" onClick={() => update('total', Math.max(2, draft.total - 1))} disabled={draft.total <= 2} aria-label="减少人数"><Minus size={18} /></button><strong>{draft.total}<small>人</small></strong><button type="button" onClick={() => update('total', Math.min(5, draft.total + 1))} disabled={draft.total >= 5} aria-label="增加人数"><Plus size={18} /></button></div></div>
             </div>
             <Suspense fallback={<div className="lazy-picker-fallback" aria-hidden="true" />}>
-              <LocationPicker value={draft.location} point={draft.locationPoint} isJob={isJob} onChange={(location, locationPoint) => { setDraft((current) => ({ ...current, location, locationPoint })); setError(''); }} />
+              <LocationPicker value={draft.location} point={draft.locationPoint} isJob={isJob} labelText={isErrand ? '取货地点' : undefined} placeholderText={isErrand ? '搜索取货的地点（驿站、门店、食堂窗口等）' : undefined} onChange={(location, locationPoint) => { setDraft((current) => ({ ...current, location, locationPoint })); setError(''); }} />
             </Suspense>
-            <label className="field"><span>{isJob ? '具体报到位置' : '具体碰头位置'} <b>必填</b></span><input value={draft.meetingPoint} onChange={(event) => update('meetingPoint', event.target.value)} placeholder={isJob ? '例如：书店入口服务台，先与值班人员核对排班' : '例如：一楼大厅绿色导视旁，不靠私信临时猜位置'} /></label>
+            {isErrand && (
+              <div className="job-publish-fields errand-publish-fields">
+                <div className="job-fields-heading"><Package size={19} /><div><strong>送达地点与报酬</strong><p>送达点选一个容易找到的位置；报酬只是小额辛苦费，仅文字展示，平台不经手资金，建议 5—10 元内。</p></div></div>
+                <Suspense fallback={<div className="lazy-picker-fallback" aria-hidden="true" />}>
+                  <LocationPicker value={draft.dropLocation} point={draft.dropPoint} isJob={false} labelText="送达地点" placeholderText="搜索要送达的位置（宿舍楼、教学楼、办公室等）" onChange={(location, point) => { setDraft((current) => ({ ...current, dropLocation: location, dropPoint: point })); setError(''); }} />
+                </Suspense>
+                <label className="field"><span>报酬说明 <small>选填，最多 20 字</small></span><input value={draft.reward} onChange={(event) => update('reward', event.target.value.slice(0, 20))} placeholder="例如：5 元辛苦费，当面结清" maxLength={20} /></label>
+                <div className="job-form-warning"><ShieldAlert size={19} /><p>贵重物品当面点清，不代付大额款项，报酬当面结清，证件与校园卡不外借。任何一方都可以随时取消。</p></div>
+              </div>
+            )}
+            <label className="field"><span>{isJob ? '具体报到位置' : isErrand ? '取货碰头位置' : '具体碰头位置'} <b>必填</b></span><input value={draft.meetingPoint} onChange={(event) => update('meetingPoint', event.target.value)} placeholder={isJob ? '例如：书店入口服务台，先与值班人员核对排班' : isErrand ? '例如：驿站门口碰面，出示取件码截图' : '例如：一楼大厅绿色导视旁，不靠私信临时猜位置'} /></label>
             <label className="field"><span>参与信用门槛 <small>选填</small></span><div className="input-with-icon"><ShieldCheck size={18} /><select value={draft.minCredit ?? ''} onChange={(event) => update('minCredit', event.target.value === '' ? undefined : Number(event.target.value))} aria-label="设置申请者最低信用分"><option value="">不限（默认，新用户满分 100）</option><option value="70">仅限信用 ≥ 70（需要留意以上）</option><option value="90">仅限信用 ≥ 90（信用良好）</option></select></div><small>降低临时放鸽子的风险；信用分由完成与按时记录累计，爽约 −20、临时取消 −10。</small></label>
             <div className="safety-inline"><ShieldCheck size={22} /><div><strong>优先选择校园公共区域</strong><p>不公开宿舍门牌、精确实时位置等敏感信息。任何人都可以中途退出，不需要解释。</p></div></div>
           </div>
@@ -1636,10 +1687,11 @@ function DetailPage({
     onJoin();
   }
   const isJob = action.category === '兼职协作';
+  const isErrand = action.category === '跑腿互助';
   const receipt = action.receipt;
   const isHost = action.joinStatus === 'host';
   const canSubmitReceipt = !receipt && (isHost || action.joinStatus === 'requested');
-  const joinText = action.completed ? '本次同路已完成' : isHost ? '这是我发起的行动' : action.joinStatus === 'requested' ? '已申请，可在消息线程商量' : remaining === 0 ? '这次已经约满' : isJob ? '申请这次兼职' : '申请一起同路';
+  const joinText = action.completed ? '本次同路已完成' : isHost ? '这是我发起的行动' : action.joinStatus === 'requested' ? '已申请，可在消息线程商量' : remaining === 0 ? '这次已经约满' : isJob ? '申请这次兼职' : isErrand ? '申请帮这次忙' : '申请一起同路';
   const cta = receipt
     ? { text: '查看这次的战报', meta: `${receipt.attendees}/${action.total} 人到场`, dark: true, disabled: false, run: () => { document.getElementById('together-report')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }
     : canSubmitReceipt
@@ -1672,15 +1724,28 @@ function DetailPage({
               <div className="job-detail-warning"><ShieldAlert size={22} /><div><strong>先核实主体，不缴任何费用</strong><p>本原型不审核招聘主体，也不经手合同或报酬。不要缴纳押金、培训费或代付款；发现信息不符，请停止申请并离开。</p></div></div>
             </section>
           )}
+          {isErrand && (
+            <section className="detail-section job-detail-section">
+              <div className="detail-section-title"><span>ERRAND</span><h2>取送信息，先看清再帮忙</h2></div>
+              <ErrandFacts location={action.location} dropName={action.delivery?.dropName} reward={action.delivery?.reward} />
+              <div className="job-detail-warning"><ShieldAlert size={22} /><div><strong>小额互助，边界先说清</strong><p>贵重物品当面点清，不代付大额款项，报酬当面结清，证件与校园卡不外借。报酬只是文字说明，平台不经手资金；任何一方都可以随时取消。</p></div></div>
+            </section>
+          )}
           <section className="detail-section schedule-section">
             <div className="detail-section-title"><span>01</span><h2>时间，和碰头的地方</h2></div>
             <div className="schedule-grid">
               <div><CalendarDays size={22} /><span>什么时候</span><strong>{formatDate(action.date)}</strong><p>{action.time} 开始，请提前 5 分钟到</p></div>
-              <div><MapPin size={22} /><span>在哪里</span><strong>{action.location}</strong><p>{action.meetingPoint}</p></div>
+              <div><MapPin size={22} /><span>{isErrand ? '取货点' : '在哪里'}</span><strong>{action.location}</strong><p>{action.meetingPoint}</p></div>
+              {isErrand && action.delivery && <div><MapPin size={22} /><span>送达点</span><strong>{action.delivery.dropName || '送达点待确认'}</strong><p>{action.delivery.reward ? `报酬 ${action.delivery.reward}，当面结清` : '报酬当面结清'}</p></div>}
             </div>
             {action.locationPoint && (
               <Suspense fallback={<div className="lazy-map-fallback" aria-hidden="true" />}>
                 <ActionLocationMap name={action.location} point={action.locationPoint} />
+              </Suspense>
+            )}
+            {isErrand && action.delivery?.drop && (
+              <Suspense fallback={<div className="lazy-map-fallback" aria-hidden="true" />}>
+                <ActionLocationMap name={action.delivery.dropName || '送达点'} point={action.delivery.drop} />
               </Suspense>
             )}
           </section>
@@ -1697,7 +1762,7 @@ function DetailPage({
           <details className="detail-fold">
             <summary><span>安全边界 · 任何阶段都可以退出</span></summary>
             <div className="detail-fold-body">
-              <section className="boundary-card"><ShieldCheck size={28} /><div><h3>{isJob ? '看清兼职边界，再决定是否到岗' : '安全感和分寸感，比热闹更重要'}</h3><p>{isJob ? '优先选择可核实的公开工作场所；不缴押金、不代付、不参与刷单；保留工作与结算约定。任何阶段发现异常，都可以停止并退出。' : '优先留在公共区域；不公开精确实时位置；不强制拍照、私聊或继续社交。任何阶段感到不适，都可以暂停或退出。'}</p></div></section>
+              <section className="boundary-card"><ShieldCheck size={28} /><div><h3>{isJob ? '看清兼职边界，再决定是否到岗' : isErrand ? '跑腿虽小，边界先说清' : '安全感和分寸感，比热闹更重要'}</h3><p>{isJob ? '优先选择可核实的公开工作场所；不缴押金、不代付、不参与刷单；保留工作与结算约定。任何阶段发现异常，都可以停止并退出。' : isErrand ? '贵重物品当面点清，不代付大额款项，报酬当面结清，证件与校园卡不外借。任何一方在任何阶段都可以取消这次帮忙。' : '优先留在公共区域；不公开精确实时位置；不强制拍照、私聊或继续社交。任何阶段感到不适，都可以暂停或退出。'}</p></div></section>
             </div>
           </details>
           {receipt && (
@@ -1722,7 +1787,7 @@ function DetailPage({
           </details>
         </div>
         <aside className="join-panel">
-          <div className="join-panel-top"><span>{isJob ? '兼职席位' : '同行席位'}</span><strong>{action.current}<small> / {action.total}</small></strong><div className="seat-dots">{Array.from({ length: action.total }).map((_, index) => <span key={index} className={index < action.current ? 'filled' : ''} />)}</div><p>{receipt ? `已在 ${receiptDate(receipt.createdAt)} 留下回执` : isHost ? '等待同路的人发现这张行动卡' : remaining > 0 ? `还有 ${remaining} 个位置，刚好可以一起` : '这次人数已满，可以看看其他行动'}</p></div>
+          <div className="join-panel-top"><span>{isJob ? '兼职席位' : isErrand ? '互助席位' : '同行席位'}</span><strong>{action.current}<small> / {action.total}</small></strong><div className="seat-dots">{Array.from({ length: action.total }).map((_, index) => <span key={index} className={index < action.current ? 'filled' : ''} />)}</div><p>{receipt ? `已在 ${receiptDate(receipt.createdAt)} 留下回执` : isHost ? '等待同路的人发现这张行动卡' : remaining > 0 ? `还有 ${remaining} 个位置，刚好可以一起` : '这次人数已满，可以看看其他行动'}</p></div>
           <div className="host-card"><Avatar initials={action.host.initials} /><div><span>{isJob ? '发布人 · 未认证' : '发起人'}</span><strong>{action.host.name}</strong><p>{action.host.meta}</p></div></div>
           <button className="button button-primary join-button" disabled={Boolean(receipt) || action.joinStatus !== 'none' || remaining === 0} onClick={onJoin}>{action.completed || action.joinStatus === 'requested' ? <Check size={18} /> : <HeartHandshake size={18} />}{joinText}</button>
           {canSubmitReceipt && (

@@ -17,6 +17,7 @@ const CATEGORY_RULES: { category: Category; mode: string; words: string[] }[] = 
   { category: '运动游戏', mode: '一起动', words: ['打球', '篮球', '足球', '羽毛球', '乒乓', '跑步', '夜跑', '健身', '游泳', '运动', '操场'] },
   { category: '兼职协作', mode: '一起干', words: ['兼职', '家教', '发传单', '搬东西', '实习', '宣讲', '招聘'] },
   { category: '安静陪伴', mode: '一起待着', words: ['散步', '遛弯', '喝咖啡', '聊天', '陪', '发呆', '晒太阳'] },
+  { category: '跑腿互助', mode: '帮个忙', words: ['跑腿', '取快递', '帮我取', '帮取', '帮拿', '帮带', '代取', '代拿', '带饭', '取外卖', '送东西', '帮买'] },
   { category: '办事同行', mode: '一起办', words: ['买菜', '超市', '采购', '快递', '打印', '办证', '取件', '食堂', '吃饭', '医院', '体检'] },
 ];
 
@@ -101,7 +102,7 @@ function resolveCategory(text: string): { category: Category; mode: string } {
 function resolvePlace(text: string): string {
   const go = text.match(/(?:去|到|在)([\u4e00-\u9fa5A-Za-z0-9]{2,12}?)(?=[，。,.、\s]|自习|学习|打球|跑步|健身|买|取|办|吃|散步|一起|和)/);
   if (go) return go[1];
-  const spot = text.match(/(图书馆|食堂|操场|体育馆|超市|快递站|菜市场|教室|自习室|游泳馆)([\u4e00-\u9fa5]{0,4})/);
+  const spot = text.match(/(图书馆|食堂|操场|体育馆|超市|快递站|驿站|菜鸟|菜市场|教室|自习室|游泳馆)([\u4e00-\u9fa5]{0,4})/);
   if (spot) return `${spot[1]}${spot[2]}`;
   return '';
 }

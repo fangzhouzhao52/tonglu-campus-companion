@@ -63,6 +63,37 @@ describe('sanitizeAction', () => {
     expect(action?.job).toEqual({ organization: '发布主体待核实', compensation: '报酬待确认', settlement: '结算方式待确认' });
     expect(sanitizeAction({ id: 'normal-1', title: '一起吃饭' })?.job).toBeUndefined();
   });
+
+  it('跑腿互助卡保留送达点与报酬，字段非法时逐项兜底', () => {
+    const action = sanitizeAction({
+      id: 'errand-1',
+      title: '帮我取快递',
+      category: '跑腿互助',
+      delivery: {
+        dropName: `宿舍${'楼'.repeat(80)}`,
+        drop: { lng: 114.36, lat: 30.53, address: '宿舍楼下' },
+        reward: `5 元${'辛苦费'.repeat(20)}`,
+      },
+    });
+    expect(action?.delivery?.dropName).toHaveLength(60);
+    expect(action?.delivery?.drop).toEqual({ lng: 114.36, lat: 30.53, address: '宿舍楼下' });
+    expect(action?.delivery?.reward).toHaveLength(20);
+  });
+
+  it('跑腿卡缺坐标仍保留文字送达点，非跑腿分类丢弃 delivery', () => {
+    const textOnly = sanitizeAction({
+      id: 'errand-2',
+      title: '帮我带饭',
+      category: '跑腿互助',
+      delivery: { dropName: '桂六楼下', drop: { lng: 200, lat: 0 }, reward: '' },
+    });
+    expect(textOnly?.delivery).toEqual({ dropName: '桂六楼下', reward: '' });
+
+    const allEmpty = sanitizeAction({ id: 'errand-3', title: '帮我取件', category: '跑腿互助', delivery: { dropName: '  ', reward: '' } });
+    expect(allEmpty?.delivery).toBeUndefined();
+
+    expect(sanitizeAction({ id: 'mix-1', title: '一起自习', category: '学习成长', delivery: { dropName: '不该出现', reward: '1 元' } })?.delivery).toBeUndefined();
+  });
 });
 
 describe('sanitizeMapPoint', () => {
