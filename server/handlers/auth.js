@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import * as store from '../store.js';
 import * as auth from '../auth.js';
 import { ApiError, charLength } from '../http.js';
+import { limitPhoneCode } from '../ratelimit.js';
 import { newId, nowIso } from '../ids.js';
 
 const USERNAME_PATTERN = /^[A-Za-z0-9_\u4e00-\u9fa5]{3,24}$/;
@@ -108,6 +109,7 @@ export function phoneCode(ctx) {
   if (!PHONE_PATTERN.test(phone)) {
     throw new ApiError(400, 'INVALID_PHONE', '请输入 11 位中国大陆手机号');
   }
+  limitPhoneCode(phone);
 
   const db = store.data();
   for (const [id, challenge] of Object.entries(db.phoneChallenges)) {

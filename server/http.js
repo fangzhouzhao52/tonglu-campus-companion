@@ -16,15 +16,40 @@ export class ApiError extends Error {
   }
 }
 
-export function corsHeaders(extra) {
-  return {
-    'Access-Control-Allow-Origin': '*',
+/**
+ * CORS 允许来源：默认只放行线上前端与本机开发端口。
+ * 可用 CORS_ORIGINS（逗号分隔）覆盖；不带 Origin 的请求（curl/服务端）不受影响。
+ */
+const DEFAULT_ORIGINS = [
+  'https://8.133.178.43.sslip.io',
+  'https://tonglu.bond',
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+];
+const ALLOWED_ORIGINS = new Set(
+  (process.env.CORS_ORIGINS || DEFAULT_ORIGINS.join(','))
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean),
+);
+
+/** 每个请求入口调用一次：把允许的来源记到 res 上，响应头统一从这儿取。 */
+export function applyCors(req, res) {
+  const origin = req.headers.origin;
+  res.corsOrigin = typeof origin === 'string' && ALLOWED_ORIGINS.has(origin) ? origin : '';
+}
+
+function corsHeaders(res, extra) {
+  const headers = {
     'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS',
-    'Access-Control-Allow-Headers': 'Authorization, Content-Type',
+    'Access-Control-Allow-Headers': 'Authorization, Content-Type, x-export-key',
     'Access-Control-Max-Age': '86400',
     Vary: 'Origin',
     ...extra,
   };
+  // 不在白名单内的来源不下发 Allow-Origin，浏览器会自行拦截
+  if (res.corsOrigin) headers['Access-Control-Allow-Origin'] = res.corsOrigin;
+  return headers;
 }
 
 export function sendJson(res, status, payload) {
@@ -33,7 +58,7 @@ export function sendJson(res, status, payload) {
     'Content-Type': 'application/json; charset=utf-8',
     'Content-Length': Buffer.byteLength(body),
     'Cache-Control': 'no-store',
-    ...corsHeaders(),
+    ...corsHeaders(res),
   });
   res.end(body);
 }
@@ -48,7 +73,7 @@ export function sendError(res, status, code, message) {
 
 /** 空响应（用于 OPTIONS 预检） */
 export function sendNoContent(res, status = 204) {
-  res.writeHead(status, corsHeaders());
+  res.writeHead(status, corsHeaders(res));
   res.end();
 }
 

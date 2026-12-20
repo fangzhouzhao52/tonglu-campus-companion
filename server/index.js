@@ -18,8 +18,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import * as store from './store.js';
-import { authenticate } from './auth.js';
-import { ApiError, readJsonBody, sendError, sendNoContent, sendOk } from './http.js';
+import { authenticate, migrateLegacyTokens } from './auth.js';
+import { ApiError, applyCors, readJsonBody, sendError, sendNoContent, sendOk } from './http.js';
+import { limitByIp } from './ratelimit.js';
 import * as authHandlers from './handlers/auth.js';
 import * as actionHandlers from './handlers/actions.js';
 import * as threadHandlers from './handlers/threads.js';
@@ -134,6 +135,15 @@ function needsBody(method) {
   return method === 'POST' || method === 'PATCH' || method === 'PUT' || method === 'DELETE';
 }
 
+/** 需要做 IP 限流的敏感接口（登录/注册/发码/第三方演示授权） */
+const RATE_LIMITED_PATHS = new Set([
+  '/api/auth/register',
+  '/api/auth/login',
+  '/api/auth/phone/code',
+  '/api/auth/phone',
+  '/api/auth/oauth',
+]);
+
 async function handleRequest(req, res) {
   const url = new URL(req.url || '/', `http://${req.headers.host || '127.0.0.1'}`);
   const pathname = normalizePath(url.pathname);
@@ -163,6 +173,8 @@ async function handleRequest(req, res) {
   }
 
   const { route, params } = hit;
+  // 敏感接口先限流，再鉴权/读 body
+  if (RATE_LIMITED_PATHS.has(pathname)) limitByIp(req, pathname);
   // 先鉴权再读 body：未登录的请求不必消耗读流
   const user = route.auth ? authenticate(req) : null;
   const body = route.body === false ? {} : needsBody(req.method) ? await readJsonBody(req) : {};
@@ -176,6 +188,7 @@ async function handleRequest(req, res) {
 
 export function createServer() {
   const server = http.createServer((req, res) => {
+    applyCors(req, res);
     handleRequest(req, res).catch((err) => {
       if (res.headersSent) {
         res.end();
@@ -199,6 +212,8 @@ export function createServer() {
 
 export async function start(port = Number(process.env.PORT || DEFAULT_PORT)) {
   store.init();
+  const migrated = migrateLegacyTokens();
+  if (migrated > 0) console.log(`[同路 server] 已将 ${migrated} 条历史明文 token 迁移为 SHA-256 摘要`);
   await store.flush();
 
   const server = createServer();

@@ -45,6 +45,8 @@ export function normalizeMeta(raw) {
       typeof meta.instanceId === 'string' && meta.instanceId ? meta.instanceId : crypto.randomUUID(),
     createdAt: typeof meta.createdAt === 'string' && meta.createdAt ? meta.createdAt : nowIso(),
     bootedAt: typeof meta.bootedAt === 'string' && meta.bootedAt ? meta.bootedAt : nowIso(),
+    // token 是否已迁移为 SHA-256 摘要（见 auth.js migrateLegacyTokens）
+    tokensHashed: meta.tokensHashed === true,
   };
 }
 

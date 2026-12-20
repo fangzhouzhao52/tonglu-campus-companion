@@ -166,12 +166,23 @@ test('GET /api/health 返回 ok 与计数', async () => {
   assert.equal(res.json.data.actions, 0);
 });
 
-test('CORS：OPTIONS 预检放行 *', async () => {
-  const res = await api(server.baseUrl, 'OPTIONS', '/api/auth/register');
-  assert.ok(res.status === 204 || res.status === 200, `期望 204/200，实际 ${res.status}`);
-  assert.equal(res.headers.get('access-control-allow-origin'), '*');
-  assert.match(String(res.headers.get('access-control-allow-methods')), /PATCH/);
-  assert.match(String(res.headers.get('access-control-allow-headers')), /Authorization/);
+test('CORS：白名单内来源放行，白名单外不下发 Allow-Origin', async () => {
+  const allowed = await api(server.baseUrl, 'OPTIONS', '/api/auth/register', {
+    headers: { Origin: 'https://8.133.178.43.sslip.io' },
+  });
+  assert.ok(allowed.status === 204 || allowed.status === 200, `期望 204/200，实际 ${allowed.status}`);
+  assert.equal(allowed.headers.get('access-control-allow-origin'), 'https://8.133.178.43.sslip.io');
+  assert.match(String(allowed.headers.get('access-control-allow-methods')), /PATCH/);
+  assert.match(String(allowed.headers.get('access-control-allow-headers')), /Authorization/);
+
+  const denied = await api(server.baseUrl, 'OPTIONS', '/api/auth/register', {
+    headers: { Origin: 'https://evil.example.com' },
+  });
+  assert.equal(denied.headers.get('access-control-allow-origin'), null, '白名单外来源不应拿到 Allow-Origin');
+
+  // 不带 Origin 的请求（curl / 服务端之间）不受影响
+  const noOrigin = await api(server.baseUrl, 'GET', '/api/health');
+  assert.equal(noOrigin.status, 200);
 });
 
 test('注册校验：用户名太短 / 密码太短 → 400', async () => {
@@ -801,6 +812,9 @@ test('数据真的落盘到 DATA_DIR/db.json（含 users/actions/tokens）', asy
   // 不存明文口令
   const raw = fs.readFileSync(file, 'utf8');
   assert.equal(raw.includes('pass123456'), false);
+  // token 只存 SHA-256 摘要，明文 token 不能出现在库里
+  assert.equal(raw.includes(alice.token), false, 'db.json 不得保存明文 token');
+  assert.ok(Object.keys(db.tokens).every((key) => /^[0-9a-f]{64}$/.test(key)));
   const passwordUsers = db.users.filter((user) => user.channel === 'password' || user.channel === 'email' || (!user.channel && user.hash));
   assert.ok(passwordUsers.length >= 4);
   assert.ok(passwordUsers.every((user) => typeof user.hash === 'string' && typeof user.salt === 'string'));
@@ -1160,6 +1174,82 @@ test('db.json 损坏但快照可用 → 从快照救回，而不是直接清空'
     );
     const written = JSON.parse(fs.readFileSync(path.join(dir, 'db.json'), 'utf8'));
     assert.equal(written.users.length, 1);
+  } finally {
+    await srv.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('限流：同一 IP 连续登录超过阈值返回 429 RATE_LIMITED', async () => {
+  const dir = makeTempDataDir();
+  const srv = await startServer(dir, { RATE_LIMIT_MAX: '2' });
+  try {
+    const body = { username: 'nobody_here', password: 'wrong-pass' };
+    const first = await api(srv.baseUrl, 'POST', '/api/auth/login', { body });
+    const second = await api(srv.baseUrl, 'POST', '/api/auth/login', { body });
+    assert.equal(first.status, 401);
+    assert.equal(second.status, 401);
+
+    const third = await api(srv.baseUrl, 'POST', '/api/auth/login', { body });
+    assert.equal(third.status, 429);
+    assert.equal(third.json.error.code, 'RATE_LIMITED');
+  } finally {
+    await srv.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('限流：同一手机号发码超过阈值返回 429 RATE_LIMITED', async () => {
+  const dir = makeTempDataDir();
+  const srv = await startServer(dir, { RATE_LIMIT_PHONE_CODE_MAX: '1' });
+  try {
+    const body = { phone: '13911112222' };
+    const first = await api(srv.baseUrl, 'POST', '/api/auth/phone/code', { body });
+    assert.equal(first.status, 201);
+
+    const second = await api(srv.baseUrl, 'POST', '/api/auth/phone/code', { body });
+    assert.equal(second.status, 429);
+    assert.equal(second.json.error.code, 'RATE_LIMITED');
+  } finally {
+    await srv.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('历史明文 token 启动时自动迁移为 SHA-256，旧会话仍可用', async () => {
+  const dir = makeTempDataDir();
+  const legacyToken = 'a'.repeat(64);
+  const userId = 'u_legacy';
+  fs.writeFileSync(
+    path.join(dir, 'db.json'),
+    JSON.stringify({
+      version: 1,
+      meta: { instanceId: 'inst_legacy', createdAt: '2026-12-01T00:00:00.000Z', bootedAt: '2026-12-01T00:00:00.000Z' },
+      users: [
+        { id: userId, username: 'legacy_user', nickname: '老用户', channel: 'password', salt: 'aa', hash: 'bb', createdAt: '2026-12-01T00:00:00.000Z' },
+      ],
+      tokens: {
+        [legacyToken]: { userId, createdAt: '2026-12-01T00:00:00.000Z', expiresAt: '2099-01-01T00:00:00.000Z' },
+      },
+      actions: [],
+      threads: {},
+      reports: [],
+      credit: {},
+    }),
+    'utf8',
+  );
+
+  const srv = await startServer(dir);
+  try {
+    const me = await api(srv.baseUrl, 'GET', '/api/auth/me', { token: legacyToken });
+    assert.equal(me.status, 200);
+    assert.equal(me.json.data.user.id, userId);
+
+    const raw = fs.readFileSync(path.join(dir, 'db.json'), 'utf8');
+    assert.equal(raw.includes(legacyToken), false, '迁移后明文 token 不得残留');
+    const db = JSON.parse(raw);
+    assert.equal(db.meta.tokensHashed, true);
+    assert.equal(Object.keys(db.tokens).length, 1);
   } finally {
     await srv.stop();
     fs.rmSync(dir, { recursive: true, force: true });
