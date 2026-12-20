@@ -1,4 +1,4 @@
-同路｜参赛过程核验记录
+﻿同路｜参赛过程核验记录
 
 当前真实 Session ID：
 6b1bf95f35bd5a5573fac201
@@ -15,7 +15,7 @@
 6. 06-mobile-detail.png：移动端实际发布后的详情页。
 
 公开体验：
-https://37p4bile6udsxf2sbfh.traesite.cn
+https://tonglu.bond
 访问范围：所有人可见。
 Site ID：37p4bile6udsxf2sbfh
 最终 Deployment ID：dep_6b1c08140aacd4020a128fb3

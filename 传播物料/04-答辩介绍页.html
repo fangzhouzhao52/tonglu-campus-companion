@@ -1,0 +1,740 @@
+﻿<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>同路｜答辩介绍页</title>
+<meta name="description" content="同路：以行动卡为单位的校园同行交互原型。答辩介绍页。" />
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%23173b32'/%3E%3Cpath d='M18 42c0-7 8-8 12-5s12 1 12-6-8-8-12-5-12-1-12-8' fill='none' stroke='%23dcec9f' stroke-width='4' stroke-linecap='round'/%3E%3Ccircle cx='18' cy='18' r='4' fill='%23ed7953'/%3E%3Ccircle cx='42' cy='45' r='4' fill='%23dcec9f'/%3E%3C/svg%3E" />
+<style>
+  :root{
+    --ink:#173b32;
+    --ink-soft:#36574d;
+    --muted:#748078;
+    --paper:#fffef9;
+    --canvas:#f5f5ef;
+    --line:#dfe2d8;
+    --orange:#ed7953;
+    --orange-dark:#d9613d;
+    --lime:#dcec9f;
+    --blue:#dce9ed;
+    --peach:#f7dfd1;
+    --lavender:#e7e0ee;
+    --sans:"Noto Sans SC","PingFang SC","Microsoft YaHei",system-ui,-apple-system,sans-serif;
+    --latin:"DM Sans","Segoe UI",Arial,sans-serif;
+    --shell:min(1160px,calc(100% - 56px));
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth;scroll-padding-top:96px}
+  body{
+    margin:0;font-family:var(--sans);color:var(--ink);
+    background:
+      radial-gradient(circle at 8% -4%,rgba(220,236,159,.22),transparent 26rem),
+      var(--canvas);
+    -webkit-font-smoothing:antialiased;
+  }
+  h1,h2,h3,h4,p,ul,ol,figure{margin:0}
+  ul,ol{padding:0;list-style:none}
+  a{color:inherit;text-decoration:none}
+  img{display:block;max-width:100%}
+  .shell{width:var(--shell);margin-inline:auto}
+  .eyebrow{
+    display:flex;align-items:center;gap:10px;
+    font-family:var(--latin);font-size:11.5px;font-weight:600;
+    letter-spacing:.14em;text-transform:uppercase;color:var(--muted);
+  }
+  .eyebrow::before{content:"";width:26px;height:2px;background:var(--orange)}
+
+  /* ---------- top bar ---------- */
+  .topbar{
+    position:sticky;top:0;z-index:50;
+    border-bottom:1px solid rgba(23,59,50,.1);
+    background:rgba(245,245,239,.92);
+    backdrop-filter:blur(16px);
+  }
+  .topbar-inner{display:flex;align-items:center;justify-content:space-between;gap:24px;height:70px}
+  .brand{display:flex;align-items:center;gap:11px}
+  .brand-mark{
+    display:grid;place-items:center;width:38px;height:38px;
+    border-radius:12px 12px 12px 4px;background:var(--ink);color:var(--lime);
+    transform:rotate(-3deg);
+  }
+  .brand-text{display:flex;flex-direction:column;line-height:1.1;white-space:nowrap}
+  .brand-text strong{font-size:19px;letter-spacing:.1em}
+  .brand-text small{font-family:var(--latin);font-size:9px;letter-spacing:.16em;color:var(--muted);margin-top:3px}
+  .nav{display:flex;gap:4px;overflow:auto;scrollbar-width:none}
+  .nav::-webkit-scrollbar{display:none}
+  .nav a{
+    padding:8px 12px;border-radius:999px;font-size:13.5px;color:var(--ink-soft);
+    white-space:nowrap;transition:background .18s,color .18s;
+  }
+  .nav a:hover{background:rgba(23,59,50,.06)}
+  .nav a.active{background:var(--ink);color:var(--paper)}
+  .chip{
+    display:inline-flex;align-items:center;gap:7px;
+    padding:6px 12px;border:1px solid var(--line);border-radius:999px;
+    background:rgba(255,254,249,.7);font-size:12px;color:var(--ink-soft);white-space:nowrap;
+  }
+  .chip i{width:6px;height:6px;border-radius:50%;background:var(--orange)}
+
+  /* ---------- hero ---------- */
+  .hero{padding:76px 0 64px;position:relative;overflow:hidden}
+  .hero-grid{display:grid;grid-template-columns:1.4fr .6fr;gap:48px;align-items:end}
+  .hero h1{
+    font-size:clamp(38px,4.4vw,64px);line-height:1.06;letter-spacing:-.02em;
+    font-weight:800;margin:22px 0 0;
+  }
+  .hero h1 em{font-style:normal;position:relative;display:inline-block}
+  .hero h1 em::after{
+    content:"";position:absolute;left:-2%;right:-2%;bottom:6%;height:22%;
+    background:var(--lime);z-index:-1;border-radius:3px;
+  }
+  .hero-sub{
+    margin-top:26px;font-size:18px;line-height:1.95;color:var(--ink-soft);max-width:34em;
+  }
+  .hero-sub b{font-weight:700;color:var(--ink);border-bottom:2px solid var(--lime)}
+  .hero-note{
+    margin-top:30px;padding:16px 18px;border-left:2px solid var(--orange);
+    background:rgba(255,254,249,.8);font-size:13.5px;line-height:1.9;color:var(--ink-soft);
+  }
+  .poster{
+    position:relative;background:var(--ink);color:var(--lime);
+    border-radius:18px 18px 18px 4px;padding:26px 26px 22px;
+    box-shadow:0 30px 60px -40px rgba(23,59,50,.9);
+  }
+  .poster-top{display:flex;justify-content:space-between;font-family:var(--latin);font-size:10px;letter-spacing:.18em;opacity:.72}
+  .poster-title{margin-top:26px;font-size:30px;font-weight:800;line-height:1.3;color:#f2f6ea}
+  .poster-line{margin:8px 0 4px}
+  .poster-sticker{
+    display:inline-flex;align-items:center;gap:8px;margin-top:12px;
+    padding:7px 13px;border-radius:999px;background:var(--lime);color:var(--ink);
+    font-size:12px;font-weight:600;
+  }
+  .poster small{display:block;margin-top:16px;font-size:10.5px;letter-spacing:.02em;opacity:.6;line-height:1.7}
+
+  /* ---------- meta strip ---------- */
+  .meta{border-block:1px solid var(--line);background:rgba(255,254,249,.5)}
+  .meta-inner{display:grid;grid-template-columns:repeat(5,1fr);gap:0}
+  .meta-item{padding:22px 20px;border-right:1px solid var(--line)}
+  .meta-item:last-child{border-right:0}
+  .meta-item span{display:block;font-family:var(--latin);font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+  .meta-item strong{display:block;margin-top:8px;font-size:15px;font-weight:700;line-height:1.5}
+  .meta-item strong b{font-size:26px;font-weight:800;letter-spacing:-.02em}
+
+  /* ---------- section ---------- */
+  section{padding:78px 0}
+  .sec-head{display:flex;align-items:flex-start;gap:28px;flex-wrap:wrap;justify-content:space-between}
+  .sec-head h2{font-size:clamp(28px,3.4vw,42px);line-height:1.24;font-weight:800;letter-spacing:-.01em;max-width:20em}
+  .sec-head p{font-size:14.5px;line-height:1.95;color:var(--muted);max-width:27em}
+  .sec-body{margin-top:44px}
+
+  /* problem cards */
+  .thoughts{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+  .thought{
+    position:relative;background:var(--paper);border:1px solid var(--line);
+    border-radius:16px;padding:26px 24px 22px;
+  }
+  .thought h3{font-size:19px;font-weight:700;line-height:1.6;margin-top:14px}
+  .thought p{margin-top:10px;font-size:13.5px;line-height:1.85;color:var(--muted)}
+  .thought .stamp{
+    position:absolute;top:18px;right:18px;transform:rotate(-6deg);
+    border:1.5px solid rgba(237,121,83,.5);color:var(--orange-dark);
+    border-radius:6px;padding:3px 7px;font-size:10.5px;letter-spacing:.04em;
+  }
+  .thought .idx{font-family:var(--latin);font-size:11px;letter-spacing:.16em;color:var(--muted)}
+
+  .insight{
+    margin-top:36px;display:grid;grid-template-columns:.9fr 1.1fr;gap:40px;align-items:start;
+  }
+  .quote{
+    background:linear-gradient(180deg,rgba(220,236,159,.34),rgba(220,236,159,.12));
+    border:1px solid rgba(23,59,50,.08);border-radius:18px 18px 18px 4px;padding:30px 28px;
+  }
+  .quote .hand{font-size:12px;color:var(--ink-soft);letter-spacing:.02em;opacity:.8}
+  .quote h3{margin-top:14px;font-size:25px;font-weight:800;line-height:1.55}
+  .quote p{margin-top:14px;font-size:13.5px;line-height:1.9;color:var(--ink-soft)}
+  .points li{display:flex;gap:16px;padding:18px 0;border-bottom:1px solid var(--line)}
+  .points li:first-child{padding-top:0}
+  .points span{font-family:var(--latin);font-size:11px;font-weight:600;color:var(--orange-dark);letter-spacing:.1em;padding-top:4px}
+  .points h4{font-size:15.5px;font-weight:700;line-height:1.6}
+  .points p{margin-top:6px;font-size:13.5px;line-height:1.85;color:var(--muted)}
+
+  /* solution */
+  .split{display:grid;grid-template-columns:1fr 1fr;gap:26px}
+  .panel{background:var(--paper);border:1px solid var(--line);border-radius:18px;padding:30px 28px}
+  .panel > h3{font-size:12px;font-family:var(--latin);letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+  .cats{display:grid;gap:10px;margin-top:20px}
+  .cat{
+    display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:12px;
+    border-radius:12px;padding:13px 15px;font-size:14px;
+  }
+  .cat strong{font-weight:700}
+  .cat small{font-size:12px;color:var(--ink-soft);opacity:.85}
+  .cat .dot{width:9px;height:9px;border-radius:50%;background:currentColor;opacity:.5}
+  .cat.a{background:rgba(220,236,159,.5)}
+  .cat.b{background:rgba(220,233,237,.62)}
+  .cat.c{background:rgba(231,224,238,.62)}
+  .cat.d{background:rgba(247,223,209,.62)}
+  .steps{margin-top:20px;counter-reset:s}
+  .steps li{position:relative;padding:0 0 22px 46px;border-left:1px dashed #c9d0c4;margin-left:16px}
+  .steps li:last-child{border-left-color:transparent;padding-bottom:0}
+  .steps li::before{
+    counter-increment:s;content:"0" counter(s);
+    position:absolute;left:-16px;top:-2px;
+    width:32px;height:32px;border-radius:50%;display:grid;place-items:center;
+    background:var(--ink);color:var(--lime);font-family:var(--latin);font-size:11px;font-weight:700;
+  }
+  .steps h4{font-size:15.5px;font-weight:700;margin-top:4px}
+  .steps p{margin-top:6px;font-size:13px;line-height:1.8;color:var(--muted)}
+
+  /* shots */
+  .shots{display:grid;grid-template-columns:1fr 1fr;gap:26px}
+  .shot{background:var(--paper);border:1px solid var(--line);border-radius:16px;overflow:hidden}
+  .shot img{width:100%;height:auto;border-bottom:1px solid var(--line)}
+  .shot figcaption{padding:18px 20px 20px}
+  .shot figcaption strong{display:block;font-size:14.5px;font-weight:700}
+  .shot figcaption span{display:block;margin-top:6px;font-size:12.5px;line-height:1.8;color:var(--muted)}
+  .shot.wide{grid-column:1 / -1;max-width:1000px;margin-inline:auto;width:100%}
+
+  /* decisions */
+  .decisions{display:grid;grid-template-columns:repeat(2,1fr);gap:20px}
+  .decision{border-top:2px solid var(--ink);padding-top:20px}
+  .decision span{font-family:var(--latin);font-size:11px;letter-spacing:.16em;color:var(--muted)}
+  .decision h3{margin-top:10px;font-size:19px;font-weight:800;line-height:1.55}
+  .decision p{margin-top:10px;font-size:13.5px;line-height:1.9;color:var(--ink-soft)}
+
+  /* visual language */
+  .visual{display:grid;grid-template-columns:1.05fr .95fr;gap:40px;align-items:start}
+  .swatches{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+  .sw{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--paper)}
+  .sw i{display:block;height:64px}
+  .sw div{padding:10px 12px 12px}
+  .sw strong{display:block;font-size:11.5px;font-weight:700}
+  .sw small{display:block;margin-top:3px;font-family:var(--latin);font-size:10px;color:var(--muted);letter-spacing:.05em}
+  .type-sample{margin-top:26px;padding:24px;background:var(--paper);border:1px solid var(--line);border-radius:14px}
+  .type-sample .t1{font-size:30px;font-weight:800;line-height:1.3}
+  .type-sample .t2{font-family:var(--latin);font-size:11px;letter-spacing:.14em;color:var(--muted);margin-top:12px}
+  .type-sample .t3{font-size:13.5px;line-height:1.9;color:var(--ink-soft);margin-top:12px}
+  .rules li{display:flex;gap:12px;font-size:13.5px;line-height:1.9;color:var(--ink-soft);padding:12px 0;border-bottom:1px solid var(--line)}
+  .rules li b{font-weight:700;color:var(--ink);flex:none}
+  .rules li.y::before{content:"＋";color:var(--ink);font-weight:700}
+  .rules li.n::before{content:"－";color:var(--orange-dark);font-weight:700}
+
+  /* boundary */
+  .boundary{display:grid;grid-template-columns:1fr 1fr;gap:22px}
+  .bcard{border-radius:18px;padding:30px 28px;border:1px solid var(--line);background:var(--paper)}
+  .bcard.no{background:rgba(247,223,209,.34);border-color:rgba(217,97,61,.22)}
+  .bcard h3{font-size:16px;font-weight:800;display:flex;align-items:center;gap:9px}
+  .bcard h3 em{font-style:normal;width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font-size:12px}
+  .bcard.yes h3 em{background:var(--lime);color:var(--ink)}
+  .bcard.no h3 em{background:var(--orange);color:#fff}
+  .bcard ul{margin-top:18px}
+  .bcard li{position:relative;padding-left:20px;font-size:13.5px;line-height:1.95;color:var(--ink-soft)}
+  .bcard li::before{content:"";position:absolute;left:2px;top:.78em;width:6px;height:6px;border-radius:50%;background:var(--ink);opacity:.3}
+  .bcard.no li::before{background:var(--orange-dark);opacity:.5}
+  .bcard li b{font-weight:700;color:var(--ink)}
+
+  /* tech */
+  .tech{display:grid;grid-template-columns:1fr 1fr;gap:24px}
+  .stack{display:flex;flex-wrap:wrap;gap:9px;margin-top:20px}
+  .stack span{
+    font-family:var(--latin);font-size:12px;padding:7px 13px;border-radius:999px;
+    border:1px solid var(--line);background:var(--paper);color:var(--ink-soft);
+  }
+  .tech-note{font-size:13.5px;line-height:1.95;color:var(--ink-soft)}
+  .tech-note + .tech-note{margin-top:16px}
+  .tech-note b{color:var(--ink)}
+
+  /* next */
+  .next{display:grid;grid-template-columns:repeat(3,1fr);gap:20px}
+  .next li{background:var(--paper);border:1px solid var(--line);border-radius:16px;padding:26px 24px}
+  .next span{font-family:var(--latin);font-size:11px;letter-spacing:.16em;color:var(--muted)}
+  .next h4{margin-top:12px;font-size:17px;font-weight:800;line-height:1.55}
+  .next p{margin-top:10px;font-size:13px;line-height:1.85;color:var(--muted)}
+
+  /* footer */
+  footer{border-top:1px solid var(--line);padding:34px 0 54px;margin-top:20px}
+  .foot{display:flex;justify-content:space-between;gap:22px;flex-wrap:wrap;align-items:flex-start}
+  .foot strong{font-size:14px;letter-spacing:.08em}
+  .foot p{font-size:12px;line-height:1.9;color:var(--muted);max-width:46em}
+  .foot a{border-bottom:1px solid var(--line)}
+
+  .print-btn{
+    border:1px solid var(--line);background:var(--paper);border-radius:999px;
+    padding:8px 14px;font-size:12px;color:var(--ink-soft);cursor:pointer;font-family:var(--sans);
+    white-space:nowrap;flex:none;
+  }
+  .print-btn:hover{border-color:var(--ink);color:var(--ink)}
+
+  @media (max-width:1180px){
+    .nav{display:none}
+  }
+  @media (max-width:900px){
+    :root{--shell:calc(100% - 40px)}
+    .hero{padding:52px 0 44px}
+    .hero-grid{grid-template-columns:1fr;gap:36px}
+    .hero h1{font-size:clamp(30px,8.6vw,46px);line-height:1.18}
+    .hero-sub{font-size:16px;line-height:1.9}
+    .meta-inner{grid-template-columns:1fr 1fr}
+    .meta-item{border-right:0;border-bottom:1px solid var(--line)}
+    .meta-item:nth-child(odd){border-right:1px solid var(--line)}
+    .thoughts,.split,.shots,.decisions,.visual,.boundary,.tech,.next{grid-template-columns:1fr}
+    .insight{grid-template-columns:1fr;gap:28px}
+    section{padding:56px 0}
+    .shot.wide{grid-column:auto}
+    .swatches{grid-template-columns:repeat(2,1fr)}
+  }
+  @media (max-width:520px){
+    .topbar-inner{gap:10px;height:64px}
+    .print-btn{display:none}
+    .brand-text strong{font-size:17px}
+    .brand-text small{font-size:8px;letter-spacing:.12em}
+    .chip{padding:5px 10px;font-size:11px}
+  }
+  @media print{
+    body{background:#fff}
+    .topbar,.print-btn{display:none}
+    section{padding:34px 0;break-inside:avoid}
+    .shot img{max-height:340px;object-fit:contain}
+    .hero{padding:24px 0 30px}
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="shell topbar-inner">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="6" cy="19" r="2.4"/><circle cx="18" cy="5" r="2.4"/>
+          <path d="M8.4 19h3.1c2 0 3-1.2 3-3.2V9.4c0-1.9 1-3 2.5-3"/>
+        </svg>
+      </span>
+      <span class="brand-text"><strong>同路</strong><small>TOGETHER, CAMPUS.</small></span>
+    </div>
+    <nav class="nav" id="nav">
+      <a href="#problem">问题</a>
+      <a href="#insight">洞察</a>
+      <a href="#solution">解法</a>
+      <a href="#flow">流程</a>
+      <a href="#decisions">取舍</a>
+      <a href="#visual">视觉</a>
+      <a href="#boundary">边界</a>
+      <a href="#tech">实现</a>
+      <a href="#next">下一步</a>
+    </nav>
+    <div style="display:flex;align-items:center;gap:10px">
+      <span class="chip"><i></i>交互原型</span>
+      <button class="print-btn" onclick="window.print()">打印 / 存 PDF</button>
+    </div>
+  </div>
+</header>
+
+<main>
+
+<!-- HERO -->
+<div class="hero">
+  <div class="shell hero-grid">
+    <div>
+      <div class="eyebrow">CAMPUS, TOGETHER.</div>
+      <h1>知道，到做到。<br />只差一个<em>同路的人。</em></h1>
+      <p class="hero-sub">
+        同路是一个校园同行交互原型。它不问「你想不想交朋友」，只问「你现在想完成哪件小事」——
+        把目标写成一张<b>行动卡</b>，说清时间、地点、人数和相处方式，让刚好同路的人先出发一次。
+      </p>
+      <div class="hero-note">
+        本页所有演示均来自已发布的公开体验版本。广场中的卡片与同伴为模拟数据；
+        发布内容与申请意向只保存在本机浏览器，无真实通知、学校认证或机构合作。
+      </div>
+    </div>
+    <div class="poster" aria-hidden="true">
+      <div class="poster-top"><span>同路行动单</span><span>NO. 001</span></div>
+      <div class="poster-title">今天，<br />一起把事办了。</div>
+      <svg class="poster-line" viewBox="0 0 320 120" fill="none" style="width:100%;height:auto;color:#dcec9f">
+        <path d="M14 96C56 100 46 34 104 42C160 50 136 104 196 86C250 70 214 22 300 26"
+              stroke="currentColor" stroke-width="2" stroke-dasharray="6 7" opacity=".85"/>
+        <circle cx="14" cy="96" r="6" fill="#ed7953"/>
+        <circle cx="104" cy="42" r="4.5" fill="#dcec9f"/>
+        <circle cx="196" cy="86" r="4.5" fill="#dcec9f"/>
+        <circle cx="300" cy="26" r="7" fill="#dcec9f"/>
+      </svg>
+      <span class="poster-sticker">一小步，也算出发</span>
+      <small>演示数据 · 发布与申请意向仅保存在本机</small>
+    </div>
+  </div>
+</div>
+
+<!-- META -->
+<div class="meta">
+  <div class="shell meta-inner">
+    <div class="meta-item"><span>Track</span><strong>2026 TRAE AI 创造力大赛<br />校园生活赛道</strong></div>
+    <div class="meta-item"><span>Format</span><strong>Web 交互原型<br />桌面 + 移动端</strong></div>
+    <div class="meta-item"><span>Scope</span><strong><b>4</b> 类同行 · <b>3</b> 步发布</strong></div>
+    <div class="meta-item"><span>Demo Data</span><strong><b>6</b> 张演示行动卡<br />明确标注</strong></div>
+    <div class="meta-item"><span>Stack</span><strong>React 19 · TS · Vite<br />无后端</strong></div>
+  </div>
+</div>
+
+<!-- 01 PROBLEM -->
+<section id="problem">
+  <div class="shell">
+    <div class="sec-head">
+      <div>
+        <div class="eyebrow">01 / 问题</div>
+        <h2 style="margin-top:18px">校园里最难的事，<br />常常小得不值得发一条朋友圈。</h2>
+      </div>
+      <p>补一张校园卡、写完八百字、跑三公里、去问清一份材料——事情本身都不难。难的是「一个人去做」这件事，有点重。</p>
+    </div>
+    <div class="sec-body thoughts">
+      <article class="thought">
+        <span class="stamp">已推迟 3 天</span>
+        <span class="idx">CASE 01</span>
+        <h3>校园卡丢了几天，<br />一直想着「明天再去」</h3>
+        <p>补办只要二十分钟。但一个人走到服务大厅、取号、排队，整个过程缺少一个「现在就动身」的理由。</p>
+      </article>
+      <article class="thought">
+        <span class="stamp">已推迟 5 天</span>
+        <span class="idx">CASE 02</span>
+        <h3>八百字作业，<br />在宿舍永远写不完</h3>
+        <p>不是不想写，是需要一个「已经在桌前坐下了」的场景。有人在场，但不必聊天，反而最容易开始。</p>
+      </article>
+      <article class="thought">
+        <span class="stamp">已推迟 1 周</span>
+        <span class="idx">CASE 03</span>
+        <h3>想跑三公里，<br />总在等一个「合适的伴」</h3>
+        <p>等配速相同、时间相同、关系够熟的人，往往等不到。等到的是又一个没出门的晚上。</p>
+      </article>
+    </div>
+  </div>
+</section>
+
+<!-- 02 INSIGHT -->
+<section id="insight">
+  <div class="shell">
+    <div class="sec-head">
+      <div>
+        <div class="eyebrow">02 / 洞察</div>
+        <h2 style="margin-top:18px">人们拒绝的不是同行，<br />是「为了社交而社交」的成本。</h2>
+      </div>
+      <p>「找搭子」这个说法默认了一件事：你得先表现得有趣、可交往，才配一起做点事。这个前提劝退了大部分本来想出发的人。</p>
+    </div>
+    <div class="sec-body insight">
+      <div class="quote">
+        <div class="hand">给「有点想」的你</div>
+        <h3>同行，不等于<br />一定要成为朋友。</h3>
+        <p>可以只为这一件事短暂结伴。说明边界、尊重沉默、完成以后大方说再见。</p>
+      </div>
+      <ul class="points">
+        <li><span>01</span><div><h4>具体的目的小于模糊的关系</h4><p>「一起问清材料」比「找个人陪我」更容易被回应，也更容易结束得体面。</p></div></li>
+        <li><span>02</span><div><h4>安静是一种正当的相处方式</h4><p>不破冰、不闲聊、不交换联系方式，也可以被写进一次同行里，而不是被当成冷淡。</p></div></li>
+        <li><span>03</span><div><h4>安全感来自可预期，不是热情</h4><p>公共区域、明确的碰头点、可随时退出——把边界写在出发之前，人才敢出发。</p></div></li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- 03 SOLUTION -->
+<section id="solution">
+  <div class="shell">
+    <div class="sec-head">
+      <div>
+        <div class="eyebrow">03 / 解法</div>
+        <h2 style="margin-top:18px">把「找搭子」拆成<br />一张填得完的行动卡。</h2>
+      </div>
+      <p>不做好友列表、不做动态流、不做排行榜。产品只保留一条路径：看见一件具体的事 → 判断适不适合 → 发起或申请。</p>
+    </div>
+    <div class="sec-body split">
+      <div class="panel">
+        <h3>Four ways to walk together</h3>
+        <div class="cats">
+          <div class="cat a"><span class="dot"></span><strong>办事同行</strong><small>一起问清楚、跑一次</small></div>
+          <div class="cat b"><span class="dot"></span><strong>学习成长</strong><small>专注、练习、互相督促</small></div>
+          <div class="cat c"><span class="dot"></span><strong>运动游戏</strong><small>轻量开局，不设高手门槛</small></div>
+          <div class="cat d"><span class="dot"></span><strong>安静陪伴</strong><small>不必热聊，也有人在场</small></div>
+        </div>
+        <p style="margin-top:22px;font-size:13px;line-height:1.9;color:var(--muted)">
+          四类不是功能分区，是四种「相处强度」。最后一种最容易被忽略，但它是这个产品最想守住的东西。
+        </p>
+      </div>
+      <div class="panel">
+        <h3>Three steps to start</h3>
+        <ol class="steps">
+          <li><h4>说清目标</h4><p>标题少于 4 字、说明少于 10 字会被拦下。太笼统的目标不允许发布——这是刻意的限制。</p></li>
+          <li><h4>约定时间</h4><p>日期、时间、主要地点、具体碰头位置四项必填；人数限定 2—5 人，让同行保持轻量。</p></li>
+          <li><h4>确认发布</h4><p>写下同行步骤与行前清单；右侧全程实时预览，填的就是别人看到的那张卡。</p></li>
+        </ol>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 04 FLOW -->
+<section id="flow">
+  <div class="shell">
+    <div class="sec-head">
+      <div>
+        <div class="eyebrow">04 / 流程</div>
+        <h2 style="margin-top:18px">四个界面，一条完整的路径。</h2>
+      </div>
+      <p>以下均为公开体验版本的实际截图，桌面端与 390×844 移动端都已跑通核心流程。卡面上的同伴与数据为演示内容。</p>
+    </div>
+    <div class="sec-body shots">
+      <figure class="shot wide">
+        <img src="素材/01-action-square.jpg" alt="行动卡广场：卡片列表、演示数据提示与右侧说明" />
+        <figcaption>
+          <strong>行动广场 · 先看条件，再看人</strong>
+          <span>每张卡正面给出分类、时间、地点、已有人数与「还差几人」。顶部固定一条提示：卡片与同伴均为演示数据，发布内容只保存在当前浏览器。</span>
+        </figcaption>
+      </figure>
+      <figure class="shot">
+        <img src="素材/02-publish-action.jpg" alt="三步发布页：步骤条、表单与实时预览" loading="lazy" />
+        <figcaption>
+          <strong>三步发布 · 边填边看</strong>
+          <span>右侧「行动卡预览」随输入实时变化，左侧有校验与字数上限。发布不是表单提交，更像在把一句话慢慢说清楚。</span>
+        </figcaption>
+      </figure>
+      <figure class="shot">
+        <img src="素材/03-published-detail.jpg" alt="行动详情页：标签、时间地点、步骤与席位" loading="lazy" />
+        <figcaption>
+          <strong>行动详情 · 一次可预演的行程</strong>
+          <span>三段时间线、行前清单与席位进度；发起的卡片带「我发布的」标记，展示的是安排，不是自我简介。</span>
+        </figcaption>
+      </figure>
+      <figure class="shot">
+        <img src="素材/04-mobile-home.png" alt="移动端首页：主标题、发起按钮与底部导航" loading="lazy" />
+        <figcaption>
+          <strong>移动端 390×844 · 首屏只有两个动作</strong>
+          <span>发起一次同路，或看看谁在路上。底部导航把广场、发起、手册三件事放在拇指可达的位置，无横向溢出。</span>
+        </figcaption>
+      </figure>
+      <figure class="shot">
+        <img src="素材/05-mobile-detail.png" alt="移动端详情页：席位面板与本地保存提示" loading="lazy" />
+        <figcaption>
+          <strong>本机提示 · 不假装有服务</strong>
+          <span>发布后提示「已发布，并保存在当前浏览器」；申请意向同样只留在本机。原型把能力边界写在界面上，而不是藏在说明里。</span>
+        </figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<!-- 05 DECISIONS -->
+<section id="decisions">
+  <div class="shell">
+    <div class="sec-head">
+      <div>
+        <div class="eyebrow">05 / 取舍</div>
+        <h2 style="margin-top:18px">四个刻意的选择，<br />和它们放弃的东西。</h2>
+      </div>
+      <p>做减法比做加法难。下面每一条都意味着主动拒绝了某个看起来更「完整」的功能。</p>
+    </div>
+    <div class="sec-body decisions">
+      <article class="decision">
+        <span>DECISION 01</span>
+        <h3>以「事」为单位，而不是以「人」为单位</h3>
+        <p>没有个人主页、没有关注、没有好友。放弃的是留存与社交裂变，换来的是「不用先证明自己有趣」的入场门槛。</p>
+      </article>
+      <article class="decision">
+        <span>DECISION 02</span>
+        <h3>把「安静陪伴」写进一级分类</h3>
+        <p>它看起来不像一个增长点，但它是这类产品最稀缺的承诺：允许两个人待在一起却不说话。这一条决定了整个产品的语气。</p>
+      </article>
+      <article class="decision">
+        <span>DECISION 03</span>
+        <h3>用校验拦住模糊的目标</h3>
+        <p>标题 4 字、说明 10 字的门槛会让人多写两句，也会劝退一部分随手发的人。这是有意为之——模糊的目标会稀释整个广场。</p>
+      </article>
+      <article class="decision">
+        <span>DECISION 04</span>
+        <h3>把能力边界写在界面上</h3>
+        <p>「交互原型」角标、演示数据提示、本机保存提示，都是主动降低期待。放弃的是演示时的惊艳感，换来的是不误导。</p>
+      </article>
+    </div>
+  </div>
+</section>
+
+<!-- 06 VISUAL -->
+<section id="visual">
+  <div class="shell">
+    <div class="sec-head">
+      <div>
+        <div class="eyebrow">06 / 视觉</div>
+        <h2 style="margin-top:18px">纸、路线、编号，<br />一套克制的视觉语言。</h2>
+      </div>
+      <p>不使用渐变与发光，用纸白与深绿撑住安静的气质；橙色只出现在「出发」这类动作上，占比不超过一成。</p>
+    </div>
+    <div class="sec-body visual">
+      <div>
+        <div class="swatches">
+          <div class="sw"><i style="background:#173b32"></i><div><strong>深绿 Ink</strong><small>#173B32</small></div></div>
+          <div class="sw"><i style="background:#fffef9;border-bottom:1px solid #dfe2d8"></i><div><strong>纸白 Paper</strong><small>#FFFEF9</small></div></div>
+          <div class="sw"><i style="background:#ed7953"></i><div><strong>行动橙</strong><small>#ED7953</small></div></div>
+          <div class="sw"><i style="background:#dcec9f"></i><div><strong>办事同行</strong><small>#DCEC9F</small></div></div>
+          <div class="sw"><i style="background:#dce9ed"></i><div><strong>学习成长</strong><small>#DCE9ED</small></div></div>
+          <div class="sw"><i style="background:#e7e0ee"></i><div><strong>运动游戏</strong><small>#E7E0EE</small></div></div>
+        </div>
+        <div class="type-sample">
+          <div class="t1">今天，一起把事办了。</div>
+          <div class="t2">NOTO SANS SC 800 · DM SANS 500 · 字距 +0.08EM</div>
+          <div class="t3">标题用 800 字重、行距收紧；正文 400 字重、行距 1.9。英文只做小标点缀，全部大写并拉开字距。</div>
+        </div>
+      </div>
+      <ul class="rules">
+        <li class="y"><b>要</b>虚线路径 + 实心节点，作为贯穿所有物料的图形符号</li>
+        <li class="y"><b>要</b>编号 01 / 02 / 03 与细分隔线，形成可识别的节奏</li>
+        <li class="y"><b>要</b>撕角方块与贴纸，保留手作感与纸张质地</li>
+        <li class="y"><b>要</b>留白不少于版面三成</li>
+        <li class="n"><b>不要</b>玻璃拟态、渐变光效、霓虹线条</li>
+        <li class="n"><b>不要</b>真人摆拍「用户见证」，这个版本没有真实用户</li>
+        <li class="n"><b>不要</b>校徽、院系标志或任何暗示学校背书的元素</li>
+        <li class="n"><b>不要</b>把橙色当主色大面积铺开</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- 07 BOUNDARY -->
+<section id="boundary">
+  <div class="shell">
+    <div class="sec-head">
+      <div>
+        <div class="eyebrow">07 / 边界</div>
+        <h2 style="margin-top:18px">真实做到的，<br />和明确没有做的。</h2>
+      </div>
+      <p>这一类产品最怕夸大。下面左右两栏，是这一版可以被验证的全部内容。</p>
+    </div>
+    <div class="sec-body boundary">
+      <div class="bcard yes">
+        <h3><em>✓</em>这一版真实存在</h3>
+        <ul>
+          <li><b>6 张演示行动卡</b>，覆盖四类同行方式，卡片与详情均标注「演示」</li>
+          <li><b>分类筛选与关键词搜索</b>，实时过滤行动卡</li>
+          <li><b>三步发布</b>：标题、分类、说明、时间地点、碰头点、人数、步骤、清单</li>
+          <li><b>实时预览</b>：右侧预览随输入同步变化</li>
+          <li><b>行动详情</b>：时间地点、同行步骤、清单勾选、席位进度、申请意向</li>
+          <li><b>同行手册</b>：三条轻量同行约定</li>
+          <li><b>公开可访问的链接</b>，桌面与 390×844 移动端均已回归核心流程</li>
+          <li><b>构建通过</b>：TypeScript 与 Vite 生产构建无报错</li>
+        </ul>
+      </div>
+      <div class="bcard no">
+        <h3><em>·</em>这一版明确没有</h3>
+        <ul>
+          <li><b>没有真实通知</b>：申请意向只保存在本机，不会发给任何人</li>
+          <li><b>没有账号与审核</b>：演示身份固定为「我」，无法注册、登录或认证</li>
+          <li><b>没有后端</b>：换设备、清缓存后数据即消失，无法跨端同步</li>
+          <li><b>没有学校认证或机构合作</b>：不涉及任何校方数据与背书</li>
+          <li><b>没有智能匹配</b>：只有分类与关键词筛选，没有推荐算法</li>
+          <li><b>没有删除与编辑</b>：已发布卡片不可修改、不可撤回</li>
+          <li><b>没有真实人数与成果</b>：不存在用户量、成行率、满意度这类指标</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 08 TECH -->
+<section id="tech">
+  <div class="shell">
+    <div class="sec-head">
+      <div>
+        <div class="eyebrow">08 / 实现</div>
+        <h2 style="margin-top:18px">前端一个包，<br />没有后端也能讲清流程。</h2>
+      </div>
+      <p>选择纯前端交付，是为了让「流程与分寸」先被验证，而不是先搭一套用不上的服务。</p>
+    </div>
+    <div class="sec-body tech">
+      <div class="panel">
+        <h3>Stack</h3>
+        <div class="stack">
+          <span>React 19</span><span>TypeScript</span><span>Vite</span>
+          <span>lucide-react</span><span>原生 CSS</span><span>hash 路由</span>
+          <span>localStorage</span>
+        </div>
+        <p class="tech-note" style="margin-top:24px">
+          单页应用，三个视图（广场 / 发布 / 详情）由 URL hash 驱动，详情链接可直接分享；
+          发布与申请状态写入 <b>localStorage</b>，刷新后保留，换设备不迁移。
+        </p>
+        <p class="tech-note">
+          状态管理只用 React 内置能力：草稿、步骤、选中项、弹窗与 toast 都是局部状态，没有引入额外的状态库与路由库。
+        </p>
+      </div>
+      <div class="panel">
+        <h3>Engineering notes</h3>
+        <p class="tech-note"><b>可验证的构建：</b>TypeScript 类型检查与 Vite 生产构建均通过，依赖审计无高危项。</p>
+        <p class="tech-note"><b>移动端优先验证：</b>在真实 390×844 视口下走完发布、申请、手册与导航，检查无横向溢出。</p>
+        <p class="tech-note"><b>可访问性细节：</b>弹窗支持 Esc 关闭与背景点击关闭，表单控件带 label 与 aria 属性，焦点样式统一。</p>
+        <p class="tech-note"><b>失败兜底：</b>本地存储不可读时回退到演示数据，复制链接失败时提示手动复制，不静默失败。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 09 NEXT -->
+<section id="next">
+  <div class="shell">
+    <div class="sec-head">
+      <div>
+        <div class="eyebrow">09 / 下一步</div>
+        <h2 style="margin-top:18px">先补「确认」，<br />再谈扩张。</h2>
+      </div>
+      <p>活动、讨论、排行榜、成长册与线下行动局都主动暂缓。没有真实的服务支撑之前，加得越多，越像 ppt。</p>
+    </div>
+    <div class="sec-body">
+      <ol class="next">
+        <li>
+          <span>STEP 01</span>
+          <h4>把「意向」变成「确认」</h4>
+          <p>最小账号体系 + 发起人确认 + 退出机制。只有双方都确认，一次同路才真正成立。</p>
+        </li>
+        <li>
+          <span>STEP 02</span>
+          <h4>把安全做成流程，不是文案</h4>
+          <p>公共区域建议、可撤回的申请、超时自动失效、举报入口。安全如果不能操作，就只是形容词。</p>
+        </li>
+        <li>
+          <span>STEP 03</span>
+          <h4>用小样本验证「成行」</h4>
+          <p>先在一两个院系内测，只看一个指标：发起后真正见面完成的比例。</p>
+        </li>
+      </ol>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <div class="shell foot">
+    <div>
+      <strong>同路 · 让知道到做到，只差一个同路的人。</strong>
+      <p style="margin-top:10px">2026 TRAE AI 创造力大赛 · 校园生活赛道 · 原创交互原型</p>
+    </div>
+    <p>
+      公开体验：<a href="https://tonglu.bond" target="_blank" rel="noreferrer">tonglu.bond</a><br />
+      本页为答辩介绍材料，非产品页面。演示卡片与同伴均为模拟数据，发布与申请意向仅保存在本机浏览器。
+    </p>
+  </div>
+</footer>
+
+<script>
+  (function () {
+    var links = Array.prototype.slice.call(document.querySelectorAll('#nav a'));
+    var sections = links.map(function (a) {
+      return document.querySelector(a.getAttribute('href'));
+    }).filter(Boolean);
+    if (!('IntersectionObserver' in window) || !sections.length) return;
+    var observer = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (!entry.isIntersecting) return;
+        links.forEach(function (a) {
+          a.classList.toggle('active', a.getAttribute('href') === '#' + entry.target.id);
+        });
+      });
+    }, { rootMargin: '-96px 0px -70% 0px', threshold: 0 });
+    sections.forEach(function (s) { observer.observe(s); });
+  })();
+</script>
+</body>
+</html>

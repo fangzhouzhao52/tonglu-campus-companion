@@ -1,4 +1,4 @@
-同路｜新云端任务交接清单
+﻿同路｜新云端任务交接清单
 更新时间：2026-12-12
 
 最新状态：云端迁移已完成
@@ -9,7 +9,7 @@
 - 完整源码树：b036de0aa41deb28cd51caa24e224653a3acf116，与本地原提交 fcf81be 的 16 个文件树一致。
 - 已从该源码树的干净副本执行 npm ci 和 npm run build：依赖安装、TypeScript、Vite 构建全部通过，审计 0 个漏洞。
 - 因空仓库需要先用 Contents API 初始化，远端历史比本地旧历史多一个初始化提交；后续云端开发应从 GitHub main 克隆，以远端为主，不要从旧本地提交直接覆盖。
-- 原公开体验站点保持不变：https://37p4bile6udsxf2sbfh.traesite.cn
+- 原公开体验站点保持不变：https://tonglu.bond
 - 本次继续仍使用原 Session ID，未增加 Session ID 计数。
 
 第三至第五节保留为迁移前状态与排障历史，不再代表当前远端状态。后续开发无需重复迁移。
@@ -24,7 +24,7 @@
 - 首版范围：行动卡广场、筛选搜索、三步发布、实时预览、行动详情、行前清单、申请意向、同行手册。
 - 数据边界：演示数据明确标注；发布和申请意向只保存在 localStorage，没有真实通知、学校认证或官方合作。
 - 主动暂缓：活动、讨论、排行榜、成长册和线下行动局，不要在新任务里无确认扩张。
-- 公开体验：https://37p4bile6udsxf2sbfh.traesite.cn
+- 公开体验：https://tonglu.bond
 - 访问范围：所有人可见。
 - 现有 Site ID：37p4bile6udsxf2sbfh
 - 最终成功 Deployment ID：dep_6b1c08140aacd4020a128fb3

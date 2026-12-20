@@ -1,8 +1,10 @@
 node_modules/
 dist/
 .vite/
+data/
 .env
 .env.*
 !.env.example
 *.local
 .DS_Store
+.trae/

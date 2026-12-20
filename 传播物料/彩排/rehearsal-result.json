@@ -1,0 +1,290 @@
+﻿{
+  "status": "passed",
+  "startedAt": "2026-12-12T11:32:53.024Z",
+  "finishedAt": "2026-12-12T11:36:06.094Z",
+  "durationSeconds": 191.5,
+  "videoDurationSeconds": 193,
+  "publicUrl": "https://tonglu.bond",
+  "viewport": "1440×900",
+  "recording": "C:\\Users\\方舟\\Documents\\Trae-CN\\temp_20261211_01\\传播物料\\彩排\\同路-录屏彩排-20261212.mp4",
+  "narrationIncluded": false,
+  "trueMobileDeviceTested": false,
+  "rehearsalCompleted": true,
+  "releaseReady": false,
+  "checks": [
+    {
+      "name": "公开链接与首页加载",
+      "status": "PASS",
+      "detail": "5 类、7 张初始演示卡"
+    },
+    {
+      "name": "交互原型与演示数据提示完整入镜",
+      "status": "PASS",
+      "detail": true
+    },
+    {
+      "name": "学习成长分类筛选",
+      "status": "PASS",
+      "detail": "2 张"
+    },
+    {
+      "name": "搜索操场",
+      "status": "PASS",
+      "detail": "全部类别下为 1 张"
+    },
+    {
+      "name": "清空搜索恢复卡片",
+      "status": "PASS",
+      "detail": true
+    },
+    {
+      "name": "卡片进入对应详情页",
+      "status": "PASS",
+      "detail": true
+    },
+    {
+      "name": "复制行动卡链接",
+      "status": "PASS",
+      "detail": true
+    },
+    {
+      "name": "三步发布与实时预览打开",
+      "status": "PASS",
+      "detail": true
+    },
+    {
+      "name": "标题过短校验完整入镜",
+      "status": "PASS",
+      "detail": true
+    },
+    {
+      "name": "实时预览同步标题",
+      "status": "PASS",
+      "detail": true
+    },
+    {
+      "name": "第二步缺项校验",
+      "status": "PASS",
+      "detail": true
+    },
+    {
+      "name": "地点与 1/3 席位预览同步",
+      "status": "PASS",
+      "detail": true
+    },
+    {
+      "name": "发布跳转详情与本机保存提示",
+      "status": "PASS",
+      "detail": true
+    },
+    {
+      "name": "清单两项勾选",
+      "status": "PASS",
+      "detail": true
+    },
+    {
+      "name": "申请弹窗明确不会真实发送",
+      "status": "PASS",
+      "detail": true
+    },
+    {
+      "name": "申请状态与 toast 完整入镜",
+      "status": "PASS",
+      "detail": true
+    },
+    {
+      "name": "刷新后发布卡与申请意向均保留",
+      "status": "PASS",
+      "detail": {
+        "published": true,
+        "libraryRequested": true
+      }
+    },
+    {
+      "name": "同行手册三条约定入镜",
+      "status": "PASS",
+      "detail": true
+    },
+    {
+      "name": "Esc 关闭手册",
+      "status": "PASS",
+      "detail": true
+    },
+    {
+      "name": "公开站点 Console 无红色报错",
+      "status": "PASS",
+      "detail": true
+    }
+  ],
+  "deviations": [
+    {
+      "id": "D01",
+      "script": "4 类同行方式、6 张演示卡",
+      "actual": "当前公开版为 5 类、7 张演示卡，新增兼职协作",
+      "handling": "正式录制前更新口播、字幕和帖子数据"
+    },
+    {
+      "id": "D02",
+      "script": "学习成长分类下搜索“操场”剩 1 张",
+      "actual": "分类与搜索叠加，结果为 0；切回全部后搜索为 1",
+      "handling": "彩排先切回全部再搜索"
+    },
+    {
+      "id": "D03",
+      "script": "发布后在“我发布的”详情卡申请",
+      "actual": "发起人的申请按钮禁用，显示“这是我发起的行动”",
+      "handling": "彩排改为发布本人卡，再打开图书馆演示卡申请"
+    },
+    {
+      "id": "D04",
+      "script": "点击“看看谁在路上”平滑滚到广场",
+      "actual": "点击后 hash 变为 #action-square，但 scrollY 仍为 0",
+      "handling": "彩排保留点击核验，再手动滚动继续；正式录制前修复或改脚本"
+    },
+    {
+      "id": "D05",
+      "script": "移动底部导航为广场 / 发起 / 手册",
+      "actual": "当前为广场 / 行动局 / 发起 / 我的",
+      "handling": "更新回归清单；真实手机仍待测"
+    }
+  ],
+  "timeline": [
+    {
+      "actualSecond": 0.2,
+      "name": "0:00 开场字卡"
+    },
+    {
+      "actualSecond": 12,
+      "name": "0:12 念头字卡一"
+    },
+    {
+      "actualSecond": 19,
+      "name": "0:19 念头字卡二"
+    },
+    {
+      "actualSecond": 26,
+      "name": "0:26 念头字卡三"
+    },
+    {
+      "actualSecond": 40.7,
+      "name": "0:35 打开当前公开站点"
+    },
+    {
+      "actualSecond": 45.8,
+      "name": "锚点实测结果",
+      "result": {
+        "hash": "#action-square",
+        "scrollY": 2
+      }
+    },
+    {
+      "actualSecond": 45.8,
+      "name": "0:45 点击看看谁在路上"
+    },
+    {
+      "actualSecond": 48.9,
+      "name": "0:48 手动滚到广场继续彩排"
+    },
+    {
+      "actualSecond": 52.2,
+      "name": "0:52 演示数据与本机保存提示入镜"
+    },
+    {
+      "actualSecond": 62,
+      "name": "1:02 筛选学习成长"
+    },
+    {
+      "actualSecond": 69.1,
+      "name": "1:09 切回全部以规避组合筛选冲突"
+    },
+    {
+      "actualSecond": 78.1,
+      "name": "1:18 清空搜索"
+    },
+    {
+      "actualSecond": 92.2,
+      "name": "1:32 打开图书馆行动卡"
+    },
+    {
+      "actualSecond": 97.1,
+      "name": "1:37 复制行动卡链接"
+    },
+    {
+      "actualSecond": 100.7,
+      "name": "1:40 下滚查看时间地点与同行步骤"
+    },
+    {
+      "actualSecond": 106.4,
+      "name": "1:46 返回并进入三步发布"
+    },
+    {
+      "actualSecond": 111.3,
+      "name": "1:51 两字标题触发校验"
+    },
+    {
+      "actualSecond": 116.3,
+      "name": "1:56 补全标题、分类与说明"
+    },
+    {
+      "actualSecond": 121.5,
+      "name": "2:01 第二步缺项校验"
+    },
+    {
+      "actualSecond": 125.5,
+      "name": "2:05 填地点、碰头点并加到三人"
+    },
+    {
+      "actualSecond": 132.3,
+      "name": "2:12 填写清单并发布"
+    },
+    {
+      "actualSecond": 144.2,
+      "name": "2:24 发布详情与席位入镜"
+    },
+    {
+      "actualSecond": 148,
+      "name": "2:27 勾选两项行前清单"
+    },
+    {
+      "actualSecond": 153.2,
+      "name": "2:32 改用图书馆演示卡验证申请"
+    },
+    {
+      "actualSecond": 162.4,
+      "name": "2:42 保存申请意向与 toast"
+    },
+    {
+      "actualSecond": 167,
+      "name": "2:46 刷新核验本机持久化"
+    },
+    {
+      "actualSecond": 170.6,
+      "name": "2:50 打开同行手册"
+    },
+    {
+      "actualSecond": 179.3,
+      "name": "2:59 Esc 关闭手册并回首页"
+    },
+    {
+      "actualSecond": 186.1,
+      "name": "3:06 尾卡与数据边界"
+    }
+  ],
+  "consoleErrors": [],
+  "review": {
+    "method": "视频每 10 秒抽帧、关键帧高清复核、187 秒与 192 秒尾卡单独抽帧",
+    "automaticVideoRead": "接口未返回视频信息，未将其视为已回看",
+    "confirmed": [
+      "开场字卡、首页、广场、详情、发布、申请、手册与尾卡均实际入镜",
+      "交互原型、演示数据、本机保存、不会真实发送等边界提示可见",
+      "187 秒与 192 秒尾卡均可见，链接与无真实通知、无学校认证说明保留",
+      "未发现整页空白或关键弹窗被遮挡"
+    ],
+    "notes": [
+      "公开首页在 40.7 秒完成加载，较 0:35 分镜晚约 5.7 秒，正式录制需预加载或剪掉等待",
+      "当前为 1440×900 无声彩排，不含正式旁白、音乐和后期字幕",
+      "真实手机测试仍未完成"
+    ]
+  },
+  "failure": null
+}
