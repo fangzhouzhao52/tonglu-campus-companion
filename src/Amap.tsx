@@ -36,9 +36,13 @@ type AmapMarker = {
   setPosition: (position: [number, number]) => void;
 };
 
+type AmapPolyline = Record<string, never>;
+
 type AmapMap = {
-  add: (marker: AmapMarker) => void;
+  add: (overlay: AmapMarker | AmapPolyline) => void;
+  remove: (overlay: AmapMarker | AmapPolyline) => void;
   setCenter: (position: [number, number]) => void;
+  setFitView: () => void;
   destroy: () => void;
   on: (event: 'click', handler: (event: { lnglat: LngLatLike }) => void) => void;
   off: (event: 'click', handler: (event: { lnglat: LngLatLike }) => void) => void;
@@ -46,7 +50,14 @@ type AmapMap = {
 
 type AmapApi = {
   Map: new (container: HTMLDivElement, options: { zoom: number; center?: [number, number] }) => AmapMap;
-  Marker: new (options: { position: [number, number] }) => AmapMarker;
+  Marker: new (options: { position: [number, number]; content?: string }) => AmapMarker;
+  Polyline: new (options: {
+    path: [number, number][];
+    strokeColor?: string;
+    strokeWeight?: number;
+    strokeStyle?: 'solid' | 'dashed';
+    strokeDasharray?: number[];
+  }) => AmapPolyline;
   AutoComplete: new (options: { city: string }) => {
     search: (keyword: string, callback: (status: string, result: { tips?: AmapTip[] }) => void) => void;
   };
@@ -414,6 +425,152 @@ export function ActionLocationMap({ name, point }: { name: string; point: MapPoi
         <a className="button button-dark" href={amapNavigationUrl(name, point)} target="_blank" rel="noreferrer">
           <Navigation size={16} />在高德中导航<ArrowUpRight size={15} />
         </a>
+      </div>
+    </div>
+  );
+}
+
+/** 直线距离（公里，保留 1 位小数）：算路不可用时的兜底展示。 */
+function directDistanceKm(a: MapPoint, b: MapPoint): number {
+  const rad = Math.PI / 180;
+  const dLat = (b.lat - a.lat) * rad;
+  const dLng = (b.lng - a.lng) * rad;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLng / 2) ** 2;
+  return Math.round(6371 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h)) * 10) / 10;
+}
+
+type WalkingRouteStep = { path?: LngLatLike[] };
+type WalkingRoute = { distance?: number; time?: number; steps?: WalkingRouteStep[] };
+type WalkingInstance = {
+  search: (
+    origin: [number, number],
+    target: [number, number],
+    callback: (status: string, result: { routes?: WalkingRoute[] }) => void,
+  ) => void;
+};
+
+/** 步行算路：成功返回路线点列与距离/时长；失败或 8 秒超时返回 null，由调用方降级为虚线直线。 */
+function searchWalkingRoute(origin: MapPoint, target: MapPoint): Promise<{ path: [number, number][]; km: number; minutes: number } | null> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const timer = window.setTimeout(() => finish(null), 8000);
+    function finish(value: { path: [number, number][]; km: number; minutes: number } | null) {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      resolve(value);
+    }
+    loadAmapWithPlugins(['AMap.Walking']).then((namespace) => {
+      if (settled) return;
+      const Walking = (namespace as { Walking?: new () => WalkingInstance }).Walking;
+      if (typeof Walking !== 'function') return finish(null);
+      try {
+        new Walking().search([origin.lng, origin.lat], [target.lng, target.lat], (status, result) => {
+          if (status !== 'complete') return finish(null);
+          const route = result?.routes?.[0];
+          const distance = typeof route?.distance === 'number' ? route.distance : Number.NaN;
+          const seconds = typeof route?.time === 'number' ? route.time : Number.NaN;
+          if (!Number.isFinite(distance) || distance <= 0 || !Number.isFinite(seconds) || seconds <= 0) return finish(null);
+          const path: [number, number][] = [];
+          for (const step of route?.steps ?? []) {
+            for (const point of step.path ?? []) {
+              const coordinates = readCoordinates(point);
+              if (coordinates) path.push([coordinates.lng, coordinates.lat]);
+            }
+          }
+          finish({ path, km: Math.round((distance / 1000) * 10) / 10, minutes: Math.max(1, Math.round(seconds / 60)) });
+        });
+      } catch {
+        finish(null);
+      }
+    }).catch(() => finish(null));
+  });
+}
+
+/**
+ * 跑腿行动路线图（美团/UU 风格）：一张图上标出「取」「送」两点，
+ * 优先展示高德真实步行路线；算路失败时降级为虚线直线并如实标注直线距离。
+ */
+export function ErrandRouteMap({ pickupName, pickup, dropName, drop }: { pickupName: string; pickup: MapPoint; dropName: string; drop: MapPoint }) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [ready, setReady] = useState(false);
+  const [error, setError] = useState('');
+  const [summary, setSummary] = useState<{ km: number; minutes: number | null; real: boolean } | null>(null);
+
+  useEffect(() => {
+    if (!amapConfigured || !containerRef.current) return;
+    let active = true;
+    let map: AmapMap | null = null;
+
+    loadAmap().then(async (api) => {
+      if (!active || !containerRef.current) return;
+      map = new api.Map(containerRef.current, { zoom: 15, center: [pickup.lng, pickup.lat] });
+      map.add(new api.Marker({ position: [pickup.lng, pickup.lat], content: '<div class="errand-map-marker pickup">取</div>' }));
+      map.add(new api.Marker({ position: [drop.lng, drop.lat], content: '<div class="errand-map-marker drop">送</div>' }));
+      // 先画虚线直线并标注直线距离；真实路线返回后替换为实线
+      let line = new api.Polyline({
+        path: [[pickup.lng, pickup.lat], [drop.lng, drop.lat]],
+        strokeColor: '#3d7a52',
+        strokeWeight: 4,
+        strokeStyle: 'dashed',
+        strokeDasharray: [8, 8],
+      });
+      map.add(line);
+      map.setFitView();
+      setReady(true);
+      setSummary({ km: directDistanceKm(pickup, drop), minutes: null, real: false });
+
+      const route = await searchWalkingRoute(pickup, drop);
+      if (!active || !route || !map) return;
+      map.remove(line);
+      line = new api.Polyline({
+        path: route.path.length >= 2 ? route.path : [[pickup.lng, pickup.lat], [drop.lng, drop.lat]],
+        strokeColor: '#3d7a52',
+        strokeWeight: 5,
+        strokeStyle: 'solid',
+      });
+      map.add(line);
+      map.setFitView();
+      setSummary({ km: route.km, minutes: route.minutes, real: true });
+    }).catch(() => {
+      if (active) setError('地图暂时不可用，可用下方链接打开高德导航。');
+    });
+
+    return () => {
+      active = false;
+      map?.destroy();
+      map = null;
+    };
+  }, [pickup.lng, pickup.lat, drop.lng, drop.lat]);
+
+  if (!amapConfigured) {
+    return <div className="amap-config-notice"><Info size={16} /><p>这张跑腿卡已保存取送两点坐标。配置高德地图后可在一张图上查看行动路线，仍可直接打开高德导航。</p></div>;
+  }
+
+  return (
+    <div className="errand-route-map">
+      <div className="errand-route-head">
+        <span className="errand-route-endpoint"><i className="errand-map-marker pickup">取</i>{pickupName}</span>
+        <span className="errand-route-arrow" aria-hidden="true">→</span>
+        <span className="errand-route-endpoint"><i className="errand-map-marker drop">送</i>{dropName}</span>
+      </div>
+      <div className="amap-canvas-wrap">
+        <div ref={containerRef} className="amap-canvas errand-route-canvas" aria-label="取货点到送达点的行动路线图" />
+        {!ready && !error && <div className="amap-state"><MapPin size={20} /><span>正在加载高德地图…</span></div>}
+        {error && <div className="amap-state amap-error"><Info size={20} /><span>{error}</span></div>}
+      </div>
+      <div className="errand-route-foot">
+        {summary && (
+          <span className="errand-route-summary">
+            {summary.real
+              ? `步行约 ${summary.km} 公里 · 约 ${summary.minutes} 分钟（高德步行规划）`
+              : `直线距离约 ${summary.km} 公里（步行路线规划中或暂不可用）`}
+          </span>
+        )}
+        <span className="errand-route-navs">
+          <a href={amapNavigationUrl(pickupName, pickup)} target="_blank" rel="noreferrer"><Navigation size={13} />导航到取货点</a>
+          <a href={amapNavigationUrl(dropName, drop)} target="_blank" rel="noreferrer"><Navigation size={13} />导航到送达点</a>
+        </span>
       </div>
     </div>
   );

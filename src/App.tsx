@@ -50,6 +50,7 @@ import type { LucideIcon } from 'lucide-react';
 // 高德地图与选点器按需加载：不进首屏包，只有真正用到地图时才拉取。
 const ActionLocationMap = lazy(() => import('./Amap').then((mod) => ({ default: mod.ActionLocationMap })));
 const LocationPicker = lazy(() => import('./Amap').then((mod) => ({ default: mod.LocationPicker })));
+const ErrandRouteMap = lazy(() => import('./Amap').then((mod) => ({ default: mod.ErrandRouteMap })));
 import type {
   Accent,
   ActionItem,
@@ -1738,15 +1739,23 @@ function DetailPage({
               <div><MapPin size={22} /><span>{isErrand ? '取货点' : '在哪里'}</span><strong>{action.location}</strong><p>{action.meetingPoint}</p></div>
               {isErrand && action.delivery && <div><MapPin size={22} /><span>送达点</span><strong>{action.delivery.dropName || '送达点待确认'}</strong><p>{action.delivery.reward ? `报酬 ${action.delivery.reward}，当面结清` : '报酬当面结清'}</p></div>}
             </div>
-            {action.locationPoint && (
+            {isErrand && action.locationPoint && action.delivery?.drop ? (
               <Suspense fallback={<div className="lazy-map-fallback" aria-hidden="true" />}>
-                <ActionLocationMap name={action.location} point={action.locationPoint} />
+                <ErrandRouteMap pickupName={action.location} pickup={action.locationPoint} dropName={action.delivery.dropName || '送达点'} drop={action.delivery.drop} />
               </Suspense>
-            )}
-            {isErrand && action.delivery?.drop && (
-              <Suspense fallback={<div className="lazy-map-fallback" aria-hidden="true" />}>
-                <ActionLocationMap name={action.delivery.dropName || '送达点'} point={action.delivery.drop} />
-              </Suspense>
+            ) : (
+              <>
+                {action.locationPoint && (
+                  <Suspense fallback={<div className="lazy-map-fallback" aria-hidden="true" />}>
+                    <ActionLocationMap name={action.location} point={action.locationPoint} />
+                  </Suspense>
+                )}
+                {isErrand && action.delivery?.drop && (
+                  <Suspense fallback={<div className="lazy-map-fallback" aria-hidden="true" />}>
+                    <ActionLocationMap name={action.delivery.dropName || '送达点'} point={action.delivery.drop} />
+                  </Suspense>
+                )}
+              </>
             )}
           </section>
           <section className="detail-section">

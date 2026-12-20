@@ -1650,6 +1650,114 @@ a {
   background: #e9ece5;
 }
 
+/* 跑腿行动路线图：美团/UU 风格的一张图两点一路线 */
+.errand-route-map {
+  margin-top: 16px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  overflow: hidden;
+  background: var(--paper);
+}
+
+.errand-route-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.errand-route-endpoint {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.errand-route-arrow {
+  color: var(--muted);
+  flex: 0 0 auto;
+}
+
+.errand-map-marker {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  font-style: normal;
+  line-height: 1;
+  box-shadow: 0 1px 4px rgba(23, 42, 33, 0.3);
+}
+
+.errand-map-marker.pickup {
+  background: #3d7a52;
+}
+
+.errand-map-marker.drop {
+  background: #d0743c;
+}
+
+.errand-route-canvas {
+  height: 100%;
+}
+
+.errand-route-map .amap-canvas-wrap {
+  height: 300px;
+}
+
+.errand-route-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  padding: 11px 14px;
+  border-top: 1px solid var(--line);
+}
+
+.errand-route-summary {
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.errand-route-navs {
+  display: inline-flex;
+  gap: 14px;
+}
+
+.errand-route-navs a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 11px;
+  text-decoration: none;
+}
+
+.errand-route-navs a:hover {
+  color: var(--ink);
+}
+
+@media (max-width: 640px) {
+  .errand-route-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+
+  .errand-route-arrow {
+    display: none;
+  }
+}
+
 /* 地图模块按需加载时的占位：高度与真实地图一致，避免布局跳动 */
 .lazy-map-fallback {
   height: 280px;
