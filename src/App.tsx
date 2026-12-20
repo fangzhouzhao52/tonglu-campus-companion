@@ -107,6 +107,7 @@ import { parseIntent } from './modules/assistant/parseIntent';
 import { enrichActionWithAI, getRecommendReasons, parseActionWithAI, sendReport } from './lib/remote/api';
 import { getRemoteBase } from './lib/remote/config';
 import { getSession } from './lib/remote/token';
+import { syncNow } from './lib/remote/sync';
 import { applyUpdate, isStandalone, onUpdateAvailable, promptInstall } from './pwa';
 
 const EVENT_STORAGE_PREFIX = 'tonglu-event-run-v1:';
@@ -2083,7 +2084,27 @@ export default function App() {
   function publishAction(action: ActionItem) {
     setActions((current) => [action, ...current]);
     goDetail(action.id);
-    setToast('行动卡已发布，并保存在当前浏览器');
+    // 登录了云端就发布即同步：不让用户误以为“还要手动点一次立即同步别人才能看到”
+    if (!getSession() || !getRemoteBase()) {
+      setToast('行动卡已发布，并保存在当前浏览器（登录云端后可同步到其他设备）');
+      return;
+    }
+    setToast('行动卡已发布，正在同步到云端…');
+    void syncNow()
+      .then((result) => {
+        if (result.needsReauth) {
+          setToast('已保存在本机；云端登录已失效，请重新登录后同步');
+          return;
+        }
+        if (result.failed.length > 0) {
+          setToast(`已保存在本机；${result.failed.length} 项同步失败，可到「数据与同步」重试`);
+          return;
+        }
+        setToast('行动卡已发布并同步到云端，其他设备也能看到');
+      })
+      .catch(() => {
+        setToast('已保存在本机；云端同步失败，可到「数据与同步」重试');
+      });
   }
 
   function saveJoinRequest(_message: string) {
