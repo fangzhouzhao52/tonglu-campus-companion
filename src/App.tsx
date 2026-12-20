@@ -51,6 +51,7 @@ import type { LucideIcon } from 'lucide-react';
 const ActionLocationMap = lazy(() => import('./Amap').then((mod) => ({ default: mod.ActionLocationMap })));
 const LocationPicker = lazy(() => import('./Amap').then((mod) => ({ default: mod.LocationPicker })));
 const ErrandRouteMap = lazy(() => import('./Amap').then((mod) => ({ default: mod.ErrandRouteMap })));
+const ChaseTeamsMap = lazy(() => import('./Amap').then((mod) => ({ default: mod.ChaseTeamsMap })));
 import type {
   Accent,
   ActionItem,
@@ -239,6 +240,12 @@ const demoCheckpoints = [
   { name: '东操场看台', task: '完成一张团队任务卡，拍一张不露脸的合照', code: 'TL-02' },
   { name: '学生活动中心', task: '回到终点，提交战报和一句今天的感受', code: 'TL-03' },
 ];
+
+/** 猫鼠游戏双方位置同图演示坐标：猫队在图书馆前广场一带，鼠队在东操场看台一带。 */
+const chaseDemoPoints = {
+  cat: { lng: 114.3669, lat: 30.5376, address: '武汉市洪山区 · 演示坐标' },
+  mouse: { lng: 114.3702, lat: 30.5404, address: '武汉市洪山区 · 演示坐标' },
+};
 
 const demoActions: ActionItem[] = [
   {
@@ -1606,6 +1613,15 @@ function EventDetailPage({ template, onBack, onPublish, onToast }: { template: E
                   );
                 })}
               </div>
+              {mode === 'chase' && (
+                <div className="chase-teams-block">
+                  <div className="chase-teams-title"><MapIcon size={15} /><strong>双方位置同图</strong><small>追逐模式 · 双方互相可见</small></div>
+                  <Suspense fallback={<div className="lazy-map-fallback" aria-hidden="true" />}>
+                    <ChaseTeamsMap catPoint={chaseDemoPoints.cat} mousePoint={chaseDemoPoints.mouse} />
+                  </Suspense>
+                  <p className="event-hint"><Info size={14} />演示坐标，不请求设备定位；真实产品中位置共享仅在活动期间开启，结束后立即停止并删除。</p>
+                </div>
+              )}
               {!paused && !allDone && <button className="event-pause" onClick={() => setRun((current) => ({ ...current, paused: true }))}><Pause size={15} />暂停行动（X-Card）</button>}
               {allDone && !finished && (
                 <div className="event-closeout" aria-live="polite">

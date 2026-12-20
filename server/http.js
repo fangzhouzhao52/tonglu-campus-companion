@@ -23,6 +23,7 @@ export class ApiError extends Error {
 const DEFAULT_ORIGINS = [
   'https://8.133.178.43.sslip.io',
   'https://tonglu.bond',
+  'https://37qxcvuubqqxca0gbi7.traesite.cn',
   'http://localhost:5173',
   'http://127.0.0.1:5173',
 ];

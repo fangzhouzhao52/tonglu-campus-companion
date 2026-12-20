@@ -1704,6 +1704,40 @@ a {
   background: #d0743c;
 }
 
+.errand-map-marker.cat {
+  background: #c0492f;
+}
+
+.errand-map-marker.mouse {
+  background: #3d7a52;
+}
+
+.chase-teams-block {
+  margin-top: 18px;
+}
+
+.chase-teams-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 9px;
+  font-size: 12px;
+}
+
+.chase-teams-title small {
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 400;
+}
+
+.chase-teams-canvas-wrap {
+  height: 260px;
+}
+
+.chase-teams-map .errand-route-head {
+  gap: 18px;
+}
+
 .errand-route-canvas {
   height: 100%;
 }

@@ -488,9 +488,65 @@ function searchWalkingRoute(origin: MapPoint, target: MapPoint): Promise<{ path:
 }
 
 /**
- * 跑腿行动路线图（美团/UU 风格）：一张图上标出「取」「送」两点，
- * 优先展示高德真实步行路线；算路失败时降级为虚线直线并如实标注直线距离。
+ * 猫鼠游戏双方位置同图演示：一张图上同时显示猫队与鼠队标记（双方互相可见），
+ * 虚线连接并标注两队直线距离。仅渲染演示坐标，不请求设备定位、不做实时轨迹。
  */
+export function ChaseTeamsMap({ catPoint, mousePoint }: { catPoint: MapPoint; mousePoint: MapPoint }) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [ready, setReady] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!amapConfigured || !containerRef.current) return;
+    let active = true;
+    let map: AmapMap | null = null;
+    loadAmap().then((api) => {
+      if (!active || !containerRef.current) return;
+      map = new api.Map(containerRef.current, { zoom: 16, center: [catPoint.lng, catPoint.lat] });
+      map.add(new api.Marker({ position: [catPoint.lng, catPoint.lat], content: '<div class="errand-map-marker cat">猫</div>' }));
+      map.add(new api.Marker({ position: [mousePoint.lng, mousePoint.lat], content: '<div class="errand-map-marker mouse">鼠</div>' }));
+      map.add(new api.Polyline({
+        path: [[catPoint.lng, catPoint.lat], [mousePoint.lng, mousePoint.lat]],
+        strokeColor: '#c0492f',
+        strokeWeight: 3,
+        strokeStyle: 'dashed',
+        strokeDasharray: [6, 8],
+      }));
+      map.setFitView();
+      setReady(true);
+    }).catch(() => {
+      if (active) setError('地图暂时不可用，双方位置为演示坐标。');
+    });
+    return () => {
+      active = false;
+      map?.destroy();
+      map = null;
+    };
+  }, [catPoint.lng, catPoint.lat, mousePoint.lng, mousePoint.lat]);
+
+  if (!amapConfigured) {
+    return <div className="amap-config-notice"><Info size={16} /><p>配置高德地图后可同图查看猫鼠双方演示位置；本页不请求真实定位。</p></div>;
+  }
+
+  const km = directDistanceKm(catPoint, mousePoint);
+  const distanceText = km < 1 ? `${Math.round(km * 1000)} 米` : `${km} 公里`;
+  return (
+    <div className="errand-route-map chase-teams-map">
+      <div className="errand-route-head">
+        <span className="errand-route-endpoint"><i className="errand-map-marker cat">猫</i>猫队（演示位置）</span>
+        <span className="errand-route-endpoint"><i className="errand-map-marker mouse">鼠</i>鼠队（演示位置）</span>
+      </div>
+      <div className="amap-canvas-wrap chase-teams-canvas-wrap">
+        <div ref={containerRef} className="amap-canvas" aria-label="猫鼠游戏双方位置同图演示" />
+        {!ready && !error && <div className="amap-state"><MapPin size={20} /><span>正在加载高德地图…</span></div>}
+        {error && <div className="amap-state amap-error"><Info size={20} /><span>{error}</span></div>}
+      </div>
+      <div className="errand-route-foot">
+        <span className="errand-route-summary">两队直线距离约 {distanceText} · 演示坐标，双方互相可见</span>
+      </div>
+    </div>
+  );
+}
 export function ErrandRouteMap({ pickupName, pickup, dropName, drop }: { pickupName: string; pickup: MapPoint; dropName: string; drop: MapPoint }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [ready, setReady] = useState(false);
