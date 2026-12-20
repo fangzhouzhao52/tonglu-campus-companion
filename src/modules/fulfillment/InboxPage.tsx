@@ -25,7 +25,7 @@ const TABS: { key: Tab; label: string }[] = [
   { key: 'credit', label: '信用分' },
 ];
 
-export function InboxPage({ actions, onBack, onHome, onPublish, onToast }: { actions: FulfillAction[]; onBack: () => void; onHome: () => void; onPublish: () => void; onToast: (msg: string) => void }) {
+export function InboxPage({ actions, cloudThreads = [], onOpen, onBack, onHome, onPublish, onToast }: { actions: FulfillAction[]; cloudThreads?: Array<{ id: string; title: string; unread: number; latest?: { text: string; at: string; authorName?: string } }>; onOpen?: (id: string) => void; onBack: () => void; onHome: () => void; onPublish: () => void; onToast: (msg: string) => void }) {
   const [tab, setTab] = useState<Tab>('todo');
   const [state, setState] = useState(() => loadFulfillment());
   const [now, setNow] = useState(() => new Date());
@@ -139,13 +139,13 @@ export function InboxPage({ actions, onBack, onHome, onPublish, onToast }: { act
         <button type="button" className="fl-back" onClick={onBack}>
           <ArrowLeft size={17} />返回
         </button>
-        <span className="fl-chip">本机原型 · 无服务端</span>
+        <span className="fl-chip">本机履约 + 云端会话</span>
       </div>
 
       <header className="fl-hero">
         <span className="fl-eyebrow">FULFILLMENT LOOP</span>
         <h1>约好之后，把这段同路走完。</h1>
-        <p>提醒、改期、取消、爽约与信用分都在这里。所有记录只写进当前浏览器，不会发送给任何人，也不会真实撮合。</p>
+        <p>提醒、改期、取消、爽约与信用分保存在当前浏览器；真实云端申请与回复在「消息留痕」里查看。</p>
       </header>
 
       <div className="fl-tabs" role="tablist" aria-label="履约闭环分区">
@@ -261,12 +261,38 @@ export function InboxPage({ actions, onBack, onHome, onPublish, onToast }: { act
 
       {tab === 'threads' && (
         <div className="fl-section">
+          {cloudThreads.length > 0 && (
+            <div className="fl-card">
+              <div className="fl-card-head">
+                <div>
+                  <span className="fl-eyebrow">CLOUD</span>
+                  <h2>云端同行会话</h2>
+                  <p>真实服务器消息：你发起或申请的行动有了新回复，会在这里显示未读；点进去展开消息线程即标记已读。</p>
+                </div>
+                <span className="fl-chip">云端</span>
+              </div>
+              <ul className="fl-cloud-threads">
+                {cloudThreads.map((thread) => (
+                  <li key={thread.id}>
+                    <button type="button" onClick={() => onOpen?.(thread.id)}>
+                      <span className="fl-cloud-title">
+                        <strong>{thread.title}</strong>
+                        {thread.unread > 0 && <span className="unread-badge" aria-label={`${thread.unread} 条未读`}>{thread.unread}</span>}
+                      </span>
+                      <p>{thread.latest ? `${thread.latest.authorName || '同路人'}：${thread.latest.text}` : '还没有别人发言，去线程里打个招呼吧'}</p>
+                      {thread.latest && <small>{formatRelative(thread.latest.at)}</small>}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           <div className="fl-card">
             <div className="fl-card-head">
               <div>
                 <span className="fl-eyebrow">THREAD</span>
                 <h2>写一条本机备注</h2>
-                <p>消息只写在本机浏览器，不会发送给任何人。原型也不会显示「别人发来的消息」。</p>
+                <p>下方备注只写在本机浏览器，不会发送给任何人；别人发来的云端消息见上方「云端同行会话」。</p>
               </div>
               <span className="fl-chip">仅本机</span>
             </div>
@@ -317,7 +343,7 @@ export function InboxPage({ actions, onBack, onHome, onPublish, onToast }: { act
             <div className="fl-empty">
               <MessageSquare size={26} />
               <h3>还没有消息</h3>
-              <p>你发起的同路还没有人回复——本原型不会真实撮合，也没有消息服务器。改期、取消、爽约的操作记录会出现在这里。</p>
+              <p>还没有本机备注。改期、取消、爽约的本机记录会出现在这里；真实云端回复请查看上方「云端同行会话」。</p>
               <button type="button" className="button button-ghost" onClick={onPublish}>发起一次同路</button>
             </div>
           )}
@@ -389,7 +415,7 @@ export function InboxPage({ actions, onBack, onHome, onPublish, onToast }: { act
       )}
 
       <p className="fl-footnote">
-        <Info size={14} />本原型没有服务端：消息、改期、信用分只保存在当前浏览器的 localStorage（tonglu-fulfillment-v1），浏览器通知也只在页面存活时可能触发。
+        <Info size={14} />本机备注、改期与信用分只保存在当前浏览器；云端申请和线程消息保存在自建服务器，已读位置按浏览器分别记录。
       </p>
     </section>
   );

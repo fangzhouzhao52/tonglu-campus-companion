@@ -108,6 +108,8 @@ import { enrichActionWithAI, getRecommendReasons, parseActionWithAI, sendReport 
 import { getRemoteBase } from './lib/remote/config';
 import { getSession } from './lib/remote/token';
 import { syncNow } from './lib/remote/sync';
+import { joinAction as joinRemoteAction, listThread, type ThreadMessage } from './lib/remote/threads';
+import { countUnread, getReadMap, latestFromOthers, markThreadRead } from './modules/threads/unread';
 import { applyUpdate, isStandalone, onUpdateAvailable, promptInstall } from './pwa';
 
 const EVENT_STORAGE_PREFIX = 'tonglu-event-run-v1:';
@@ -1117,7 +1119,7 @@ function InstallAppPanel({ onToast }: { onToast: (message: string) => void }) {
   );
 }
 
-function MePage({ actions, onOpen, onHome, onPublish, onInbox, onTrust, onEvents, onToast }: { actions: ActionItem[]; onOpen: (id: string) => void; onHome: () => void; onPublish: () => void; onInbox: () => void; onTrust: () => void; onEvents: () => void; onToast: (message: string) => void }) {
+function MePage({ actions, unreadCount, onOpen, onHome, onPublish, onInbox, onTrust, onEvents, onToast }: { actions: ActionItem[]; unreadCount: number; onOpen: (id: string) => void; onHome: () => void; onPublish: () => void; onInbox: () => void; onTrust: () => void; onEvents: () => void; onToast: (message: string) => void }) {
   const [tab, setTab] = useState<'all' | 'host' | 'joined' | 'done'>('all');
   const [sessions] = useState<EventSession[]>(() => loadSessions());
   const myActions = actions.filter((action) => action.userCreated || action.joinStatus !== 'none' || action.receipt);
@@ -1211,7 +1213,7 @@ function MePage({ actions, onOpen, onHome, onPublish, onInbox, onTrust, onEvents
       <section className="me-account" aria-label="账户与信用">
         <div className="zone-head"><div><h2>账户与信用</h2></div></div>
         <div className="me-account-list">
-          <button onClick={onInbox}><Inbox size={17} /><span>消息与信用</span><ChevronRight size={16} /></button>
+          <button onClick={onInbox}><Inbox size={17} /><span>消息与信用</span>{unreadCount > 0 && <span className="unread-badge" aria-label={`${unreadCount} 条未读消息`}>{unreadCount > 99 ? '99+' : unreadCount}</span>}<ChevronRight size={16} /></button>
           <button onClick={onTrust}><ShieldAlert size={17} /><span>信任与合规</span><ChevronRight size={16} /></button>
         </div>
       </section>
@@ -1602,6 +1604,7 @@ function DetailPage({
   onPatch,
   onReport,
   onToast,
+  onReadThread,
 }: {
   action: ActionItem;
   onBack: () => void;
@@ -1615,6 +1618,7 @@ function DetailPage({
   onPatch: (patch: Partial<ActionItem>) => void;
   onReport: () => void;
   onToast: (message: string) => void;
+  onReadThread: () => void;
 }) {
   const [checked, setChecked] = useState<number[]>(action.receipt?.checklist ?? []);
   const [meetOpen, setMeetOpen] = useState(false);
@@ -1635,7 +1639,7 @@ function DetailPage({
   const receipt = action.receipt;
   const isHost = action.joinStatus === 'host';
   const canSubmitReceipt = !receipt && (isHost || action.joinStatus === 'requested');
-  const joinText = action.completed ? '本次同路已完成' : isHost ? '这是我发起的行动' : action.joinStatus === 'requested' ? '申请意向已保存在本机' : remaining === 0 ? '这次已经约满' : isJob ? '申请这次兼职' : '申请一起同路';
+  const joinText = action.completed ? '本次同路已完成' : isHost ? '这是我发起的行动' : action.joinStatus === 'requested' ? '已申请，可在消息线程商量' : remaining === 0 ? '这次已经约满' : isJob ? '申请这次兼职' : '申请一起同路';
   const cta = receipt
     ? { text: '查看这次的战报', meta: `${receipt.attendees}/${action.total} 人到场`, dark: true, disabled: false, run: () => { document.getElementById('together-report')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }
     : canSubmitReceipt
@@ -1712,9 +1716,9 @@ function DetailPage({
               <p className="receipt-source"><Info size={14} />完成回执是唯一事实源：修改它会同步更新战报与成长册。</p>
             </section>
           )}
-          <details className="detail-fold">
+          <details className="detail-fold" onToggle={(event) => { if (event.currentTarget.open) onReadThread(); }}>
             <summary><span>消息线程 · 和发起人商量细节</span></summary>
-            <div className="detail-fold-body"><ThreadPanel action={{ id: action.id, title: action.title }} onToast={onToast} /></div>
+            <div className="detail-fold-body"><ThreadPanel key={`${action.id}:${action.joinStatus}`} action={{ id: action.id, title: action.title }} onToast={onToast} /></div>
           </details>
         </div>
         <aside className="join-panel">
@@ -1864,6 +1868,7 @@ function GuideModal({ onClose }: { onClose: () => void }) {
 
 function JoinModal({ action, onClose, onSubmit }: { action: ActionItem; onClose: () => void; onSubmit: (message: string) => void }) {
   const isJob = action.category === '兼职协作';
+  const cloudReady = Boolean(getSession() && getRemoteBase());
   const [message, setMessage] = useState(isJob ? '你好，我已阅读工作内容、报酬和结算方式，想申请这次兼职。我会按时到，并希望先核实发布主体与具体安排。' : '你好，我也想完成这个小目标。时间会准时到，需要的话我可以先做准备。');
   return (
     <Modal onClose={onClose} label={isJob ? '申请兼职协作' : '申请一起同路'}>
@@ -1871,8 +1876,8 @@ function JoinModal({ action, onClose, onSubmit }: { action: ActionItem; onClose:
       <div className="join-modal-action"><CategoryIcon category={action.category} size={20} /><div><strong>{action.title}</strong><span>{formatDate(action.date)} · {action.time}</span></div></div>
       {action.job && <div className="job-apply-details"><JobFacts job={action.job} /><p><ShieldAlert size={15} />主体未经平台认证；报酬不由本原型托管或结算。</p></div>}
       <label className="field"><span>给发起人的话</span><textarea rows={4} value={message} onChange={(event) => setMessage(event.target.value)} maxLength={160} /><small>{message.length}/160</small></label>
-      <div className="modal-local-notice"><Info size={17} /><p>当前是本地交互原型。提交只会保存“申请意向”状态，不会真实发送给任何人。</p></div>
-      <button className="button button-primary modal-primary" disabled={!message.trim()} onClick={() => onSubmit(message.trim())}>{isJob ? '保存兼职申请意向' : '保存申请意向'}<ArrowRight size={18} /></button>
+      <div className="modal-local-notice"><Info size={17} /><p>{cloudReady ? '申请会真实发送到自建服务器；提交后可在消息线程里继续和发起人商量。' : '当前未登录云端：提交只保存本机申请意向，不会真实发送给发起人。'}</p></div>
+      <button className="button button-primary modal-primary" disabled={!message.trim()} onClick={() => onSubmit(message.trim())}>{cloudReady ? (isJob ? '发送兼职申请' : '发送同路申请') : (isJob ? '保存兼职申请意向' : '保存申请意向')}<ArrowRight size={18} /></button>
     </Modal>
   );
 }
@@ -2107,10 +2112,61 @@ export default function App() {
       });
   }
 
-  function saveJoinRequest(_message: string) {
-    setActions((current) => current.map((action) => action.id === selectedAction.id ? { ...action, joinStatus: 'requested' } : action));
+  const [cloudThreads, setCloudThreads] = useState<Record<string, { unread: number; latest?: ThreadMessage }>>({});
+
+  // 真实云端未读：只查自己发起/已申请的行动，别人发来的新消息计入未读
+  useEffect(() => {
+    let cancelled = false;
+    async function loadUnread() {
+      const session = getSession();
+      if (!session || !getRemoteBase()) {
+        if (!cancelled) setCloudThreads({});
+        return;
+      }
+      const myId = session.user.id;
+      const candidates = actions.filter((item) => item.joinStatus === 'host' || item.joinStatus === 'requested').slice(0, 8);
+      const readMap = getReadMap();
+      const next: Record<string, { unread: number; latest?: ThreadMessage }> = {};
+      await Promise.all(candidates.map(async (item) => {
+        try {
+          const messages = await listThread(item.id);
+          next[item.id] = {
+            unread: countUnread(messages, myId, readMap[item.id] || 0),
+            latest: latestFromOthers(messages, myId),
+          };
+        } catch {
+          // 卡片还没同步到云端或没有权限时，不参与未读统计
+        }
+      }));
+      if (!cancelled) setCloudThreads(next);
+    }
+    void loadUnread();
+    const timer = window.setInterval(() => void loadUnread(), 60000);
+    return () => { cancelled = true; window.clearInterval(timer); };
+  }, [actions]);
+
+  const unreadTotal = Object.values(cloudThreads).reduce((sum, item) => sum + item.unread, 0);
+
+  async function saveJoinRequest(message: string) {
+    const action = selectedAction;
+    const note = message.trim() || '我想一起参加，方便带上我吗？';
+    if (getSession() && getRemoteBase()) {
+      try {
+        await joinRemoteAction(action.id, note);
+        setActions((current) => current.map((item) => item.id === action.id ? { ...item, joinStatus: 'requested', current: Math.min(item.total, item.current + 1) } : item));
+        setJoinOpen(false);
+        setToast('申请已真实发送给发起人，可在消息线程里继续商量');
+        return;
+      } catch (error) {
+        setJoinOpen(false);
+        setActions((current) => current.map((item) => item.id === action.id ? { ...item, joinStatus: 'requested' } : item));
+        setToast(`云端申请未成功：${error instanceof Error ? error.message : '请稍后再试'}。已保留本机意向，可先在「数据与同步」上传这张卡再申请`);
+        return;
+      }
+    }
+    setActions((current) => current.map((item) => item.id === action.id ? { ...item, joinStatus: 'requested' } : item));
     setJoinOpen(false);
-    setToast('申请意向已保存在本机（未真实发送）');
+    setToast('未登录云端：申请意向仅保存在本机，登录并同步后才能真实发送');
   }
 
   function completeMeet(receipt: Receipt) {
@@ -2169,9 +2225,9 @@ export default function App() {
       <main id="main-content" tabIndex={-1}>
         {view === 'home' && <HomePage actions={filterBlocked(actions)} onOpen={goDetail} onPublish={goPublish} onEvents={goEvents} />}
         {view === 'publish' && <PublishPage key={typeof publishInput === 'string' ? publishInput || 'blank' : publishInput.id} initialInput={publishInput} onCancel={goHome} onPublish={publishAction} />}
-        {view === 'detail' && selectedAction && <DetailPage key={selectedAction.id} action={selectedAction} onBack={goHome} onJoin={() => setJoinOpen(true)} onCopy={copyLink} copied={copied} onComplete={completeMeet} onSaveReport={saveReport} onCancelJoin={cancelJoin} onCopyReport={copyReport} onPatch={(patch) => patchAction(selectedAction.id, patch)} onReport={() => setReportTarget(selectedAction)} onToast={setToast} />}
-        {view === 'me' && <MePage actions={actions} onOpen={goDetail} onHome={goHome} onPublish={() => goPublish()} onInbox={goInbox} onTrust={goTrust} onEvents={goEvents} onToast={setToast} />}
-        {view === 'inbox' && <InboxPage actions={actions} onBack={goMe} onHome={goHome} onPublish={() => goPublish()} onToast={setToast} />}
+        {view === 'detail' && selectedAction && <DetailPage key={selectedAction.id} action={selectedAction} onBack={goHome} onJoin={() => setJoinOpen(true)} onCopy={copyLink} copied={copied} onComplete={completeMeet} onSaveReport={saveReport} onCancelJoin={cancelJoin} onCopyReport={copyReport} onPatch={(patch) => patchAction(selectedAction.id, patch)} onReport={() => setReportTarget(selectedAction)} onToast={setToast} onReadThread={() => { markThreadRead(selectedAction.id); setCloudThreads((current) => ({ ...current, [selectedAction.id]: { ...(current[selectedAction.id] || { unread: 0 }), unread: 0 } })); }} />}
+        {view === 'me' && <MePage actions={actions} unreadCount={unreadTotal} onOpen={goDetail} onHome={goHome} onPublish={() => goPublish()} onInbox={goInbox} onTrust={goTrust} onEvents={goEvents} onToast={setToast} />}
+        {view === 'inbox' && <InboxPage actions={actions} cloudThreads={Object.entries(cloudThreads).map(([id, value]) => ({ id, title: actions.find((item) => item.id === id)?.title || '同路行动', ...value }))} onOpen={goDetail} onBack={goMe} onHome={goHome} onPublish={() => goPublish()} onToast={setToast} />}
         {view === 'trust' && <TrustCenterPage onBack={goMe} onHome={goHome} onToast={setToast} />}
       {view === 'about' && <AboutPage onHome={goHome} onPublish={() => goPublish()} />}
         {view === 'events' && <EventsPage onOpenEvent={goEvent} onPublish={goPublish} onToast={setToast} />}
