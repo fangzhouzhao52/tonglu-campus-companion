@@ -104,7 +104,8 @@ import {
 import type { EventSession } from './modules/eventlog';
 import { AssistantPanel } from './modules/assistant/AssistantPanel';
 import { parseIntent } from './modules/assistant/parseIntent';
-import { sendReport } from './lib/remote/api';
+import { parseActionWithAI, sendReport } from './lib/remote/api';
+import { getRemoteBase } from './lib/remote/config';
 import { getSession } from './lib/remote/token';
 import { applyUpdate, isStandalone, onUpdateAvailable, promptInstall } from './pwa';
 
@@ -799,6 +800,39 @@ function PublishPage({ initialInput, onCancel, onPublish }: { initialInput: Publ
   });
   const [draft, setDraft] = useState<Draft>(init.value);
   const [aiPrefilled] = useState(init.fromIdea);
+  const [ideaSource, setIdeaSource] = useState<'local' | 'ai'>('local');
+  const [aiModel, setAiModel] = useState('');
+  const [aiPending, setAiPending] = useState(false);
+  const draftRef = useRef(draft);
+  const initialDraftRef = useRef(JSON.stringify(init.value));
+  useEffect(() => {
+    draftRef.current = draft;
+  }, [draft]);
+
+  // 一句话成卡：本地规则先即时预填，再尝试服务端 AI 大模型；用户改过字段就不覆盖
+  useEffect(() => {
+    if (!init.fromIdea || typeof initialInput !== 'string' || !initialInput.trim() || !getRemoteBase()) return;
+    let cancelled = false;
+    setAiPending(true);
+    parseActionWithAI(initialInput.trim())
+      .then((result) => {
+        if (cancelled || result.source !== 'ai') return;
+        if (JSON.stringify(draftRef.current) !== initialDraftRef.current) return;
+        setDraft((prev) => ({ ...prev, ...result.draft }));
+        setAiModel(result.model);
+        setIdeaSource('ai');
+      })
+      .catch(() => {
+        // 网络或接口异常：保留本地规则结果，不当作 AI 成功
+      })
+      .finally(() => {
+        if (!cancelled) setAiPending(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+    // 只在进入发布页时尝试一次
+  }, []);
   const [error, setError] = useState('');
   const errorRef = useRef<HTMLDivElement>(null);
   const template = typeof initialInput === 'string' ? undefined : initialInput;
@@ -874,7 +908,7 @@ function PublishPage({ initialInput, onCancel, onPublish }: { initialInput: Publ
         <span className="publish-demo-tag"><Info size={14} />交互原型 · 演示行动卡</span>
       </div>
       {template && <div className="demo-notice template-prefill-note"><Sparkles size={16} /><span>已带入「{template.name}」的说明、同行步骤和行前清单。大型活动先生成 2—5 人小队试跑卡，日期与碰头地点仍需你确认。</span></div>}
-      {aiPrefilled && <div className="demo-notice template-prefill-note"><Sparkles size={16} /><span>一句话成卡：已用本地语义解析把「{typeof initialInput === 'string' ? initialInput.trim().slice(0, 24) : ''}…」拆成卡片字段。识别不了的部分留在下面，由你确认修改。</span></div>}
+      {aiPrefilled && <div className="demo-notice template-prefill-note"><Sparkles size={16} /><span>{ideaSource === 'ai' ? `一句话成卡：AI 大模型（${aiModel}）已把「${typeof initialInput === 'string' ? initialInput.trim().slice(0, 24) : ''}…」拆成卡片字段，请核对后再发布。` : `一句话成卡：已用本地语义解析把「${typeof initialInput === 'string' ? initialInput.trim().slice(0, 24) : ''}…」拆成卡片字段。识别不了的部分留在下面，由你确认修改。`}{aiPending ? ' 正在尝试 AI 大模型解析，失败会保留本地结果。' : ''}</span></div>}
       <div className="publish-progress" aria-hidden="true">
         <span>一屏填写</span>
         <div className="publish-progress-bar"><i style={{ width: `${(filledCount / 5) * 100}%` }} /></div>

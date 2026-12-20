@@ -28,6 +28,7 @@ import * as reportHandlers from './handlers/reports.js';
 import * as creditHandlers from './handlers/credit.js';
 import * as adminHandlers from './handlers/admin.js';
 import * as pushHandlers from './handlers/push.js';
+import * as aiHandlers from './handlers/ai.js';
 import * as push from './push.js';
 import { loadVapid, VAPID_FILE } from './vapid.js';
 
@@ -76,6 +77,8 @@ const ROUTES = [
   { method: 'POST', path: '/api/auth/phone/code', handler: authHandlers.phoneCode },
   { method: 'POST', path: '/api/auth/phone', handler: authHandlers.phone },
   { method: 'POST', path: '/api/auth/oauth', handler: authHandlers.oauth },
+  // 一句话成卡的 AI 解析：无需登录（首页预填），但有 IP 限流；未配置模型时明确返回 unavailable
+  { method: 'POST', path: '/api/ai/parse-action', handler: aiHandlers.parseAction },
   { method: 'GET', path: '/api/auth/me', handler: authHandlers.me, auth: true, body: false },
   { method: 'GET', path: '/api/actions', handler: actionHandlers.listActions, body: false },
   { method: 'POST', path: '/api/actions', handler: actionHandlers.createAction, auth: true },
@@ -142,6 +145,7 @@ const RATE_LIMITED_PATHS = new Set([
   '/api/auth/phone/code',
   '/api/auth/phone',
   '/api/auth/oauth',
+  '/api/ai/parse-action',
 ]);
 
 async function handleRequest(req, res) {

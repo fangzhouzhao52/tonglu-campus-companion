@@ -8,6 +8,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -1252,6 +1253,91 @@ test('历史明文 token 启动时自动迁移为 SHA-256，旧会话仍可用',
     assert.equal(Object.keys(db.tokens).length, 1);
   } finally {
     await srv.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('AI 一句话成卡：未配置模型时明确返回 unavailable，文本非法返回 400', async () => {
+  const invalid = await api(server.baseUrl, 'POST', '/api/ai/parse-action', { body: { text: '' } });
+  assert.equal(invalid.status, 400);
+  assert.equal(invalid.json.error.code, 'INVALID_TEXT');
+
+  const res = await api(server.baseUrl, 'POST', '/api/ai/parse-action', {
+    body: { text: '明天下午三点去图书馆自习' },
+  });
+  assert.equal(res.status, 200);
+  assert.equal(res.json.data.source, 'unavailable');
+  assert.equal(res.json.data.reason, 'NOT_CONFIGURED');
+});
+
+test('AI 一句话成卡：模型成功返回结构化草稿，模型异常时明确回退', async () => {
+  // 本地假模型：只验证 OpenAI 兼容协议与字段清洗，不访问任何真实外部服务
+  const fake = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (chunk) => { body += chunk; });
+    req.on('end', () => {
+      if (req.url !== '/chat/completions') {
+        res.writeHead(404);
+        res.end('{}');
+        return;
+      }
+      if (req.headers.authorization !== 'Bearer test-ai-key') {
+        res.writeHead(401);
+        res.end('{}');
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        choices: [{
+          message: {
+            content: JSON.stringify({
+              title: '图书馆一起自习',
+              description: '明天下午三点，图书馆三楼，安静自习两小时，欢迎同路。',
+              category: '学习成长',
+              date: '2099-01-02',
+              time: '15:00',
+              total: 3,
+              location: '图书馆三楼',
+            }),
+          },
+        }],
+      }));
+    });
+  });
+  await new Promise((resolve) => fake.listen(0, '127.0.0.1', resolve));
+  const fakeBase = `http://127.0.0.1:${fake.address().port}`;
+
+  const dir = makeTempDataDir();
+  const srv = await startServer(dir, { AI_API_KEY: 'test-ai-key', AI_BASE_URL: fakeBase, AI_MODEL: 'fake-model' });
+  try {
+    const res = await api(srv.baseUrl, 'POST', '/api/ai/parse-action', {
+      body: { text: '明天下午三点去图书馆自习，三个人' },
+    });
+    assert.equal(res.status, 200);
+    assert.equal(res.json.data.source, 'ai');
+    assert.equal(res.json.data.model, 'fake-model');
+    const draft = res.json.data.draft;
+    assert.equal(draft.category, '学习成长');
+    assert.equal(draft.mode, '一起学');
+    assert.equal(draft.time, '15:00');
+    assert.equal(draft.total, 3);
+    assert.equal(draft.location, '图书馆三楼');
+
+    // 模型服务不可用 → 回退 unavailable，绝不允许把结果标成 AI
+    fake.closeAllConnections();
+    await new Promise((resolve) => fake.close(resolve));
+    const failed = await api(srv.baseUrl, 'POST', '/api/ai/parse-action', {
+      body: { text: '明天下午三点去图书馆自习，三个人' },
+    });
+    assert.equal(failed.status, 200);
+    assert.equal(failed.json.data.source, 'unavailable');
+    assert.equal(failed.json.data.reason, 'MODEL_FAILED');
+  } finally {
+    await srv.stop();
+    if (fake.listening) {
+      fake.closeAllConnections();
+      await new Promise((resolve) => fake.close(resolve));
+    }
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });

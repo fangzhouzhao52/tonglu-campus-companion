@@ -1,6 +1,6 @@
 /** 云端同步：后端 API 契约的薄封装，字段与 server 端严格一致。 */
 
-import type { ActionItem } from '../types';
+import type { ActionItem, Category } from '../types';
 import { request } from './client';
 import type { RequestOptions } from './client';
 
@@ -168,6 +168,30 @@ function getOAuthSubject(): string {
 
 export function loginWithProvider(provider: OAuthProvider): Promise<AuthPayload> {
   return request<AuthPayload>('/api/auth/oauth', { method: 'POST', body: { provider, subject: getOAuthSubject() } });
+}
+
+/** AI 一句话成卡的草稿字段，与服务端 sanitize 后的结构一致。 */
+export type AiActionDraft = {
+  title: string;
+  description: string;
+  category: Category;
+  mode: string;
+  date: string;
+  time: string;
+  total: number;
+  location: string;
+};
+
+/**
+ * source='ai' 才表示真的走了大模型；'unavailable' 表示服务端未配置模型或调用失败，
+ * 前端必须回退本地规则并如实标注，不能把本地结果写成 AI。
+ */
+export type AiParseResult =
+  | { source: 'ai'; model: string; draft: AiActionDraft }
+  | { source: 'unavailable'; reason?: string };
+
+export function parseActionWithAI(text: string): Promise<AiParseResult> {
+  return request<AiParseResult>('/api/ai/parse-action', { method: 'POST', body: { text } });
 }
 
 export function me(token: string): Promise<{ user: RemoteUser }> {
