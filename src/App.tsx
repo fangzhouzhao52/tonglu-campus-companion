@@ -78,6 +78,7 @@ import { dateAfter, formatDate, localDateString, routeFromHash, tomorrow } from 
 import { loadActions, saveActions } from './lib/storage';
 import { DiscoverySection } from './modules/discovery';
 import { tongluIndex } from './modules/discovery/tongluIndex';
+import { BOARD_SORT_OPTIONS, formatDeadline, sortActions, type BoardSort } from './modules/discovery/boardSort';
 import { FulfillmentActions, InboxPage } from './modules/fulfillment';
 import { loadFulfillment } from './modules/fulfillment/store';
 import { computeCredit, creditTier } from './modules/fulfillment/logic';
@@ -486,17 +487,6 @@ function JobFacts({ job }: { job: JobDetails }) {
   );
 }
 
-/** 把 YYYY-MM-DD 转成「今天 14:30」「明天 14:30」「周五 14:30」这种自然语言。 */
-function formatDeadline(dateStr: string, timeStr: string, now: Date = new Date()): string {
-  const target = new Date(`${dateStr}T${timeStr || '23:59'}:00`);
-  const diffDays = Math.round((target.setHours(0, 0, 0, 0) - new Date(now.toDateString()).getTime()) / 86_400_000);
-  const time = timeStr || '';
-  const weekLabels = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
-  const weekDay = weekLabels[new Date(`${dateStr}T00:00:00`).getDay()];
-  const prefix = diffDays === 0 ? '今天' : diffDays === 1 ? '明天' : diffDays <= 6 ? weekDay : `${diffDays} 天后`;
-  return `${prefix} ${time} 截止`;
-}
-
 function ActionCard({ action, onOpen }: { action: ActionItem; onOpen: (id: string) => void }) {
   const status = actionStatus(action);
   const badge = action.joinStatus === 'host' && status !== 'closed' ? '我发起的' : statusLabel(action);
@@ -579,37 +569,14 @@ function HomePage({
   const [idea, setIdea] = useState('');
   const [assistOpen, setAssistOpen] = useState(false);
   const [nearbyOpen, setNearbyOpen] = useState(false);
-  const [sortBy, setSortBy] = useState<'latest' | 'index' | 'progress' | 'urgent'>('latest');
+  const [sortBy, setSortBy] = useState<BoardSort>('latest');
   const filtered = useMemo(() => actions.filter((action) => {
     const categoryMatch = category === '全部' || action.category === category;
     const keyword = search.trim().toLowerCase();
     const searchMatch = !keyword || `${action.title}${action.description}${action.location}${action.tags.join('')}`.toLowerCase().includes(keyword);
     return categoryMatch && searchMatch;
   }), [actions, category, search]);
-  const sorted = useMemo(() => {
-    const now = new Date();
-    return [...filtered].sort((a, b) => {
-      switch (sortBy) {
-        case 'index': {
-          const ia = tongluIndex(a, now).score;
-          const ib = tongluIndex(b, now).score;
-          return ib - ia || b.date.localeCompare(a.date);
-        }
-        case 'progress': {
-          const pa = a.current / a.total;
-          const pb = b.current / b.total;
-          return pb - pa || b.date.localeCompare(a.date);
-        }
-        case 'urgent': {
-          const da = new Date(`${a.date}T${a.time || '23:59'}:00`).getTime();
-          const db = new Date(`${b.date}T${b.time || '23:59'}:00`).getTime();
-          return da - db;
-        }
-        default: // latest
-          return b.date.localeCompare(a.date) || (b.time || '').localeCompare(a.time || '');
-      }
-    });
-  }, [filtered, sortBy]);
+  const sorted = useMemo(() => sortActions(filtered, sortBy), [filtered, sortBy]);
   const routeActions = useMemo(() => actions.slice(0, 3), [actions]);
   const [routeIndex, setRouteIndex] = useState(0);
   const reduceMotion = useMemo(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches, []);
@@ -697,11 +664,8 @@ function HomePage({
           </div>
           <div className="sort-selector">
             <MapIcon size={14} />
-            <select value={sortBy} onChange={(e) => setSortBy(e.target.value as typeof sortBy)} aria-label="排序方式">
-              <option value="latest">最新发布</option>
-              <option value="index">同路指数优先</option>
-              <option value="progress">成团进度优先</option>
-              <option value="urgent">时间最紧迫</option>
+            <select value={sortBy} onChange={(e) => setSortBy(e.target.value as BoardSort)} aria-label="排序方式">
+              {BOARD_SORT_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
             </select>
           </div>
           <label className="search-box"><Search size={18} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="搜目标或地点" aria-label="搜索行动卡" />{search && <button onClick={() => setSearch('')} aria-label="清空搜索" type="button"><X size={15} /></button>}</label>
