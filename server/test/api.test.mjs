@@ -656,8 +656,10 @@ test('删除行动卡：未登录 401、不存在 404、非发布者 403、发�
   assert.equal(missingToken.status, 401);
   assert.equal(missingToken.json.error.code, 'UNAUTHORIZED');
 
+  // 用独立账号发布，避免 host-cancel 扣分影响后续针对 bob 的信用断言
+  const owner = await registerUser('del_owner');
   const created = await api(server.baseUrl, 'POST', '/api/actions', {
-    token: bob.token,
+    token: owner.token,
     body: { action: makeAction({ id: 'act_del_1', title: '待删除的示例卡' }) },
   });
   assert.equal(created.status, 201);
@@ -672,7 +674,7 @@ test('删除行动卡：未登录 401、不存在 404、非发布者 403、发�
 
   const endpoint = 'https://push.example.com/tonglu-delete-test';
   const subscribed = await api(server.baseUrl, 'POST', '/api/push/subscribe', {
-    token: bob.token,
+    token: owner.token,
     body: {
       subscription: {
         endpoint,
@@ -687,11 +689,11 @@ test('删除行动卡：未登录 401、不存在 404、非发布者 403、发�
   assert.equal(subscribed.status, 200);
   assert.equal(subscribed.json.data.reminders, 1);
 
-  const missing = await api(server.baseUrl, 'DELETE', '/api/actions/no_such_action', { token: bob.token });
+  const missing = await api(server.baseUrl, 'DELETE', '/api/actions/no_such_action', { token: owner.token });
   assert.equal(missing.status, 404);
   assert.equal(missing.json.error.code, 'NOT_FOUND');
 
-  // alice 不是发布者，删不掉 bob 的卡
+  // alice 不是发布者，删不掉这张卡
   const forbidden = await api(server.baseUrl, 'DELETE', '/api/actions/act_del_1', { token: alice.token });
   assert.equal(forbidden.status, 403);
   assert.equal(forbidden.json.error.code, 'FORBIDDEN');
@@ -699,10 +701,16 @@ test('删除行动卡：未登录 401、不存在 404、非发布者 403、发�
   const stillThere = await api(server.baseUrl, 'GET', '/api/actions');
   assert.ok(stillThere.json.data.actions.some((item) => item.id === 'act_del_1'), '403 后卡片必须还在');
 
-  const ok = await api(server.baseUrl, 'DELETE', '/api/actions/act_del_1', { token: bob.token });
+  const ok = await api(server.baseUrl, 'DELETE', '/api/actions/act_del_1', { token: owner.token });
   assert.equal(ok.status, 200);
   assert.equal(ok.json.ok, true);
-  assert.deepEqual(ok.json.data, { deleted: true, id: 'act_del_1' });
+  assert.equal(ok.json.data.deleted, true);
+  assert.equal(ok.json.data.id, 'act_del_1');
+  // 已有人报名的卡被发起人删掉＝临时取消 → host-cancel −15
+  assert.equal(ok.json.data.creditEvent.type, 'host-cancel');
+  assert.equal(ok.json.data.creditEvent.delta, -15);
+  const ownerCredit = await api(server.baseUrl, 'GET', '/api/me/credit', { token: owner.token });
+  assert.equal(ownerCredit.json.data.score, 45);
 
   const list = await api(server.baseUrl, 'GET', '/api/actions');
   assert.equal(
@@ -712,7 +720,7 @@ test('删除行动卡：未登录 401、不存在 404、非发布者 403、发�
   );
 
   // 线程随卡一起消失：再读会话只会得到 404，而不是残留消息
-  const thread = await api(server.baseUrl, 'GET', '/api/threads/act_del_1', { token: bob.token });
+  const thread = await api(server.baseUrl, 'GET', '/api/threads/act_del_1', { token: owner.token });
   assert.equal(thread.status, 404);
   assert.equal(thread.json.error.code, 'NOT_FOUND');
 
@@ -952,6 +960,114 @@ test('违规归属：未送达记参与者，报酬纠纷记发起人，越权�
   });
   assert.equal(forbidden.status, 403);
   assert.equal(forbidden.json.error.code, 'NOT_HOST');
+});
+
+test('跑腿违规去重：同卡同类只记一次，不传 targetUserId 默认第一位参与者', async () => {
+  const h = await registerUser('dup_host');
+  const g = await registerUser('dup_guest');
+  const created = await api(server.baseUrl, 'POST', '/api/actions', {
+    token: h.token,
+    body: { action: makeAction({ id: 'act_dup', category: '跑腿互助', delivery: { dropName: '西门', reward: '6元' } }) },
+  });
+  assert.equal(created.status, 201);
+  await api(server.baseUrl, 'POST', '/api/actions/act_dup/join', { token: g.token, body: {} });
+
+  const first = await api(server.baseUrl, 'POST', '/api/me/credit', {
+    token: h.token,
+    body: { actionId: 'act_dup', type: 'errand-delivery', reason: '约定时间一直没送达' },
+  });
+  assert.equal(first.status, 201);
+  assert.equal(first.json.data.event.role, 'guest');
+  assert.equal(first.json.data.event.delta, -15);
+  assert.equal(first.json.data.event.reason, '约定时间一直没送达');
+  assert.equal(first.json.data.score, 45);
+
+  const again = await api(server.baseUrl, 'POST', '/api/me/credit', {
+    token: h.token,
+    body: { actionId: 'act_dup', type: 'errand-delivery' },
+  });
+  assert.equal(again.status, 409);
+  assert.equal(again.json.error.code, 'ALREADY_MARKED');
+
+  const gCredit = await api(server.baseUrl, 'GET', '/api/me/credit', { token: g.token });
+  assert.equal(gCredit.json.data.score, 45);
+  assert.equal(gCredit.json.data.events.filter((event) => event.type === 'errand-delivery').length, 1);
+});
+
+test('举报判定：普通用户记不了，只有 EXPORT_KEY 审计入口能写 −30 / −10', async () => {
+  const reporter = await registerUser('rpt_user');
+  const victim = await registerUser('rpt_target');
+
+  // 用户级接口一律拒绝，否则任何人都能给他人扣 30 分
+  const denied = await api(server.baseUrl, 'POST', '/api/me/credit', {
+    token: reporter.token,
+    body: { actionId: 'act_local_1', type: 'report-verified', targetUserId: victim.user.id },
+  });
+  assert.equal(denied.status, 403);
+  assert.equal(denied.json.error.code, 'AUDIT_REQUIRED');
+
+  const deniedFalse = await api(server.baseUrl, 'POST', '/api/me/credit', {
+    token: reporter.token,
+    body: { actionId: 'act_local_1', type: 'false-report' },
+  });
+  assert.equal(deniedFalse.status, 403);
+  assert.equal(deniedFalse.json.error.code, 'AUDIT_REQUIRED');
+
+  // 主测试实例没配 EXPORT_KEY：审计入口同样是关着的
+  const closed = await api(server.baseUrl, 'POST', '/api/admin/credit/violation', {
+    body: { userId: victim.user.id, actionId: 'act_local_1', type: 'report-verified' },
+  });
+  assert.equal(closed.status, 403);
+  assert.equal(closed.json.error.code, 'EXPORT_DISABLED');
+
+  const dir = makeTempDataDir();
+  const key = 'test-audit-key';
+  const srv = await startServer(dir, { EXPORT_KEY: key });
+  try {
+    const a = await api(srv.baseUrl, 'POST', '/api/auth/register', { body: { username: 'audit_a', password: 'pass123456' } });
+    const b = await api(srv.baseUrl, 'POST', '/api/auth/register', { body: { username: 'audit_b', password: 'pass123456' } });
+
+    const wrongKey = await api(srv.baseUrl, 'POST', '/api/admin/credit/violation', {
+      body: { userId: b.json.data.user.id, actionId: 'act_audit', type: 'report-verified' },
+      headers: { 'x-export-key': 'nope' },
+    });
+    assert.equal(wrongKey.status, 403);
+    assert.equal(wrongKey.json.error.code, 'FORBIDDEN');
+
+    const verified = await api(srv.baseUrl, 'POST', '/api/admin/credit/violation', {
+      body: { userId: b.json.data.user.id, actionId: 'act_audit', type: 'report-verified', reason: '核实为广告导流' },
+      headers: { 'x-export-key': key },
+    });
+    assert.equal(verified.status, 201);
+    assert.equal(verified.json.data.event.delta, -30);
+    assert.equal(verified.json.data.event.reason, '核实为广告导流');
+    assert.equal(verified.json.data.score, 30);
+
+    const unknown = await api(srv.baseUrl, 'POST', '/api/admin/credit/violation', {
+      body: { userId: 'u_nobody', actionId: 'act_audit', type: 'report-verified' },
+      headers: { 'x-export-key': key },
+    });
+    assert.equal(unknown.status, 400);
+    assert.equal(unknown.json.error.code, 'INVALID_TARGET');
+
+    const badType = await api(srv.baseUrl, 'POST', '/api/admin/credit/violation', {
+      body: { userId: a.json.data.user.id, actionId: 'act_audit', type: 'complete' },
+      headers: { 'x-export-key': key },
+    });
+    assert.equal(badType.status, 400);
+    assert.equal(badType.json.error.code, 'INVALID_TYPE');
+
+    const malicious = await api(srv.baseUrl, 'POST', '/api/admin/credit/violation', {
+      body: { userId: a.json.data.user.id, actionId: 'act_audit', type: 'false-report' },
+      headers: { 'x-export-key': key },
+    });
+    assert.equal(malicious.status, 201);
+    assert.equal(malicious.json.data.event.delta, -10);
+    assert.equal(malicious.json.data.score, 50);
+  } finally {
+    await srv.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('发布拦截：新手期无完成记录不能发兼职卡；冻结档不能发布', async () => {

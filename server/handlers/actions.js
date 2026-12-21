@@ -2,7 +2,7 @@
 import * as store from '../store.js';
 import { ApiError, truncate } from '../http.js';
 import { newId, nowIso } from '../ids.js';
-import { grantReceiptCredits, creditRecord, creditTierOf, rewardAmount } from './credit.js';
+import { grantReceiptCredits, creditRecord, creditTierOf, recordHostCancel, rewardAmount } from './credit.js';
 
 function isPlainObject(value) {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -248,6 +248,7 @@ export function patchAction(ctx) {
 
 /**
  * 删除自己发布的行动卡：只有发布者可以删。
+ * 已有人报名的卡被发起人删掉＝临时取消，记 host-cancel −15（无参与者不罚）。
  * 连带清理该卡的线程消息与推送提醒，避免留下指向不存在卡片的孤儿数据。
  * 关联集合在 db 里可能不存在（老库 / 精简库），存在才清。
  */
@@ -259,6 +260,7 @@ export function deleteAction(ctx) {
   const action = db.actions[index];
   if (action.ownerId !== ctx.user.id) throw new ApiError(403, 'FORBIDDEN', '只有发布者可以删除该行动');
 
+  const creditEvent = action.completed ? null : recordHostCancel(action);
   db.actions.splice(index, 1);
 
   if (isPlainObject(db.threads) && Object.hasOwn(db.threads, action.id)) {
@@ -275,7 +277,7 @@ export function deleteAction(ctx) {
   }
 
   store.save();
-  return { data: { deleted: true, id: action.id } };
+  return { data: { deleted: true, id: action.id, creditEvent } };
 }
 
 function ensureThread(actionId) {

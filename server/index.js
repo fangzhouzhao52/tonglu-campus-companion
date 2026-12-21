@@ -103,6 +103,7 @@ const ROUTES = [
   { method: 'GET', path: '/api/export', handler: adminHandlers.exportData, body: false },
   { method: 'POST', path: '/api/restore', handler: adminHandlers.restoreData },
   { method: 'POST', path: '/api/admin/credit/reverse', handler: adminHandlers.reverseCreditEvent },
+  { method: 'POST', path: '/api/admin/credit/violation', handler: adminHandlers.recordCreditViolation },
   // Web Push：public-key 无需鉴权（客户端订阅前先取公钥），另外两个必须登录
   { method: 'GET', path: '/api/push/public-key', handler: pushHandlers.publicKey, body: false },
   { method: 'POST', path: '/api/push/subscribe', handler: pushHandlers.subscribe, auth: true },

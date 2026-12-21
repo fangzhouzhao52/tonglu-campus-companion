@@ -1,6 +1,6 @@
 /** 信用分：初始 60，只统计近 90 天事件并 clamp 到 0~100；旧事件继续留档。 */
 import * as store from '../store.js';
-import { ApiError, charLength, truncate } from '../http.js';
+import { ApiError, truncate } from '../http.js';
 import { newId, nowIso } from '../ids.js';
 
 export const CREDIT_DELTA = {
@@ -113,9 +113,8 @@ export function appendCreditEvent(userId, actionId, type, role, options = {}) {
     role,
     ...(options.counterpartId ? { counterpartId: options.counterpartId } : {}),
     ...(options.receiptId ? { receiptId: options.receiptId } : {}),
-    ...(options.violationId ? { violationId: options.violationId } : {}),
     ...(options.reportId ? { reportId: options.reportId } : {}),
-    ...(options.appealId ? { appealId: options.appealId } : {}),
+    ...(options.reason ? { reason: options.reason } : {}),
     ...(options.reversedAt ? { reversedAt: options.reversedAt } : {}),
     ...(options.reversalReason ? { reversalReason: options.reversalReason } : {}),
   };
@@ -187,8 +186,11 @@ export function getCredit(ctx) {
   return { data: { score: record.score, events: record.events } };
 }
 
-/** 由对方标记的违规类型：需要校验举报人与被举报人在同一张卡上的关系。 */
-const COUNTERPART_VIOLATIONS = new Set(['errand-delivery', 'errand-payment']);
+/** 举报核实 / 恶意举报属审计级判定，只能由 EXPORT_KEY 保护的审计入口写入。 */
+const AUDIT_VIOLATIONS = new Set(['report-verified', 'false-report']);
+
+/** 由对方标记的违规：同一张卡同一类型只记一次，避免反复标记刷分。 */
+const COUNTERPART_MARKED = new Set(['errand-delivery', 'errand-payment']);
 
 function userExists(userId) {
   return store.data().users.some((user) => user.id === userId);
@@ -196,17 +198,20 @@ function userExists(userId) {
 
 /**
  * 解析一条违规扣分的归属对象。
- * - 本人违约（临时取消/爽约/发起人取消/恶意举报）记在本人名下；
+ * - 本人违约（临时取消/爽约）记在本人名下；
  * - 跑腿违规由对方标记：未送达记在跑腿参与者名下，加价拖欠记在发起人名下；
- * - 举报核实记在被举报人名下（属审计级操作，演示环境无人工审核后台）。
+ * - 举报核实 / 恶意举报不在这里处理，见 recordAuditViolation。
  */
 function resolveViolationSubject(action, reporter, type, targetUserId) {
   if (type === 'errand-delivery') {
     if (!action || action.ownerId !== reporter.id) {
       throw new ApiError(403, 'NOT_HOST', '只有发起人可以标记跑腿未按约送达');
     }
-    const target = action.participants?.find((item) => item.userId === targetUserId);
-    if (!target) throw new ApiError(400, 'INVALID_TARGET', '被标记者不是这张卡的参与者');
+    // 客户端不一定知道参与者的 userId：不传时取第一位参与者（服务端已校验调用者是发起人）。
+    const target = targetUserId
+      ? action.participants?.find((item) => item.userId === targetUserId)
+      : action.participants?.[0];
+    if (!target) throw new ApiError(400, 'INVALID_TARGET', '这张卡还没有参与者，无法标记未按约送达');
     return { userId: target.userId, role: 'guest' };
   }
   if (type === 'errand-payment') {
@@ -215,13 +220,7 @@ function resolveViolationSubject(action, reporter, type, targetUserId) {
     if (!action.ownerId) throw new ApiError(400, 'INVALID_TARGET', '这张卡没有发起人');
     return { userId: action.ownerId, role: 'host' };
   }
-  if (type === 'report-verified') {
-    if (!targetUserId || !userExists(targetUserId)) {
-      throw new ApiError(400, 'INVALID_TARGET', '举报核实需要指定被举报用户');
-    }
-    return { userId: targetUserId, role: 'system' };
-  }
-  // late-cancel / no-show / host-cancel / false-report 记在本人名下
+  // late-cancel / no-show / host-cancel 记在本人名下
   const role = action?.ownerId === reporter.id ? 'host'
     : action?.participants?.some((item) => item.userId === reporter.id) ? 'guest' : 'system';
   return { userId: reporter.id, role };
@@ -243,6 +242,23 @@ export function reverseCreditEvent(eventId, reason) {
   return null;
 }
 
+/**
+ * 审计级违规判定：举报核实 −30 / 恶意虚假举报 −10。
+ * 这两类需要人工判定，普通用户接口一律拒绝，只能由 EXPORT_KEY 保护的审计入口调用。
+ */
+export function recordAuditViolation({ userId, actionId, type, reason, reportId }) {
+  if (!AUDIT_VIOLATIONS.has(type)) {
+    throw new ApiError(400, 'INVALID_TYPE', 'type 只能是 report-verified / false-report');
+  }
+  const target = truncate(String(actionId || '').trim(), 128);
+  if (!target) throw new ApiError(400, 'INVALID_ACTION_ID', 'actionId 不能为空');
+  if (!userId || !userExists(userId)) throw new ApiError(400, 'INVALID_TARGET', '被判定用户不存在');
+  return appendCreditEvent(userId, target, type, 'system', {
+    ...(reportId ? { reportId } : {}),
+    ...(reason ? { reason: truncate(String(reason), 200) } : {}),
+  });
+}
+
 export function addCreditEvent(ctx) {
   const actionId = truncate(typeof ctx.body.actionId === 'string' ? ctx.body.actionId : '', 128).trim();
   if (!actionId) throw new ApiError(400, 'INVALID_ACTION_ID', 'actionId 不能为空');
@@ -251,15 +267,29 @@ export function addCreditEvent(ctx) {
   if (type === 'complete' || type === 'on-time' || type === 'streak-repair') {
     throw new ApiError(409, 'RECEIPT_REQUIRED', '完成、按时与守约奖励只能由双方回执或系统规则生成');
   }
+  if (AUDIT_VIOLATIONS.has(type)) {
+    throw new ApiError(403, 'AUDIT_REQUIRED', '举报核实与恶意举报需人工判定，只能由审计入口写入');
+  }
   if (!Object.hasOwn(CREDIT_DELTA, type)) {
     throw new ApiError(400, 'INVALID_TYPE', 'type 只能是违约/违规类型');
   }
 
   const targetUserId = typeof ctx.body.targetUserId === 'string' ? ctx.body.targetUserId.trim() : '';
+  const reason = truncate(typeof ctx.body.reason === 'string' ? ctx.body.reason.trim() : '', 200);
   const action = store.data().actions.find((item) => item.id === actionId);
   const subject = resolveViolationSubject(action, ctx.user, type, targetUserId);
+
+  // 对方标记类违规同一张卡只记一次：反复标记不能把对方扣到 0 分。
+  if (COUNTERPART_MARKED.has(type)) {
+    const already = creditRecord(subject.userId).events.some(
+      (item) => item.actionId === actionId && item.type === type && !item.reversedAt,
+    );
+    if (already) throw new ApiError(409, 'ALREADY_MARKED', '这张卡的该类违规已记录过，不能重复扣分');
+  }
+
   const event = appendCreditEvent(subject.userId, actionId, type, subject.role, {
     counterpartId: subject.userId === ctx.user.id ? undefined : ctx.user.id,
+    ...(reason ? { reason } : {}),
   });
   store.save();
 

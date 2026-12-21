@@ -11,7 +11,7 @@ import crypto from 'node:crypto';
 import * as store from '../store.js';
 import { ApiError } from '../http.js';
 import { nowIso } from '../ids.js';
-import { CREDIT_DELTA, CREDIT_INITIAL, scoreCreditEvents, reverseCreditEvent as reverseCredit } from './credit.js';
+import { CREDIT_DELTA, CREDIT_INITIAL, scoreCreditEvents, recordAuditViolation, reverseCreditEvent as reverseCredit } from './credit.js';
 import { REPORT_NOTE } from './reports.js';
 
 export const EXPORT_KEY = process.env.EXPORT_KEY || '';
@@ -284,4 +284,21 @@ export function reverseCreditEvent(ctx) {
   if (!event) throw new ApiError(404, 'EVENT_NOT_FOUND', '信用事件不存在');
   store.save();
   return { data: { event } };
+}
+
+/**
+ * 举报核实 −30 / 恶意虚假举报 −10（审计级，与导出/恢复同一把 EXPORT_KEY）。
+ * 演示环境没有人工审核后台：判定结果只能由运营方通过这个入口写入，普通用户接口一律 403。
+ */
+export function recordCreditViolation(ctx) {
+  requireExportKey(ctx);
+  const userId = typeof ctx.body.userId === 'string' ? ctx.body.userId.trim() : '';
+  const type = typeof ctx.body.type === 'string' ? ctx.body.type.trim() : '';
+  const actionId = typeof ctx.body.actionId === 'string' ? ctx.body.actionId.trim() : '';
+  const reportId = typeof ctx.body.reportId === 'string' ? ctx.body.reportId.trim() : '';
+  const reason = typeof ctx.body.reason === 'string' ? ctx.body.reason.trim() : '';
+  const event = recordAuditViolation({ userId, actionId, type, reason, reportId });
+  store.save();
+  const record = store.data().credit[userId];
+  return { status: 201, data: { event, score: record ? scoreCreditEvents(record.events) : CREDIT_INITIAL } };
 }

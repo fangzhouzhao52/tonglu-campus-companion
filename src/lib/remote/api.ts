@@ -279,11 +279,11 @@ export function joinAction(token: string, id: string, message: string): Promise<
  * 删除自己发布的行动卡（DELETE /api/actions/:id）。
  * 服务端会一并清掉该卡的线程消息与推送提醒；非发布者得到 403，卡不存在得到 404。
  */
-export function deleteAction(token: string, id: string): Promise<{ deleted: boolean; id: string }> {
+export function deleteAction(token: string, id: string): Promise<{ deleted: boolean; id: string; creditEvent?: CreditEvent | null }> {
   // client.ts 的 RequestOptions.method 目前只声明了 GET/POST/PATCH：这里复用同一个 request 封装，
   // 仅把 method 拓宽成 DELETE，不另拼 fetch。
   const options = { method: 'DELETE', token } as unknown as RequestOptions;
-  return request<{ deleted: boolean; id: string }>(`/api/actions/${encodeURIComponent(id)}`, options);
+  return request<{ deleted: boolean; id: string; creditEvent?: CreditEvent | null }>(`/api/actions/${encodeURIComponent(id)}`, options);
 }
 
 export function listThread(token: string, actionId: string): Promise<ThreadMessage[]> {
@@ -305,6 +305,26 @@ export function sendReport(token: string, input: ReportInput): Promise<ReportRes
 
 export function getCredit(token: string): Promise<CreditSummary> {
   return request<CreditSummary>('/api/me/credit', { token });
+}
+
+/** 只能由对方标记的跑腿违规：未送达记参与者 −15，加价/拖欠报酬记发起人 −25。 */
+export type CounterpartViolation = 'errand-delivery' | 'errand-payment';
+
+/**
+ * 提交一次对方违规标记。服务端校验双方在同一张卡上的关系、同卡同类只记一次，
+ * 返回的是**被标记者**的信用档案（不是自己的），因此不要 merge 进本机事件。
+ */
+export function markCounterpartViolation(
+  token: string,
+  actionId: string,
+  type: CounterpartViolation,
+  reason?: string,
+): Promise<{ score: number; event: CreditEvent; events: CreditEvent[] }> {
+  return request<{ score: number; event: CreditEvent; events: CreditEvent[] }>('/api/me/credit', {
+    method: 'POST',
+    body: { actionId, type, ...(reason ? { reason } : {}) },
+    token,
+  });
 }
 
 /** 拉取云端整库备份；exportKey 必填，服务端用请求头 x-export-key 校验。 */

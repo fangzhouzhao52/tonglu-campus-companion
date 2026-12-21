@@ -82,8 +82,8 @@ import { loadActions, saveActions } from './lib/storage';
 import { DiscoverySection } from './modules/discovery';
 import { tongluIndex } from './modules/discovery/tongluIndex';
 import { FulfillmentActions, InboxPage } from './modules/fulfillment';
-import { appendReceiptCredits, loadFulfillment, mergeCreditEvents } from './modules/fulfillment/store';
-import { computeCredit, creditTier, creditTierKey, rewardAmount } from './modules/fulfillment/logic';
+import { appendMessage, appendReceiptCredits, loadFulfillment, mergeCreditEvents } from './modules/fulfillment/store';
+import { CREDIT_RULES, CREDIT_RULE_LABELS, computeCredit, creditTier, creditTierKey, parseStartAt, rewardAmount } from './modules/fulfillment/logic';
 import { REPORT_REASON_LABELS, TrustCenterPage, addReport, describeScan, filterBlocked, scanText } from './modules/trust';
 import type { ReportReason } from './modules/trust';
 import { SyncPanel } from './modules/sync';
@@ -107,7 +107,8 @@ import {
 import type { EventSession } from './modules/eventlog';
 import { AssistantPanel } from './modules/assistant/AssistantPanel';
 import { parseIntent } from './modules/assistant/parseIntent';
-import { enrichActionWithAI, getRecommendReasons, parseActionWithAI, sendReport, submitActionReceipt } from './lib/remote/api';
+import { enrichActionWithAI, getRecommendReasons, markCounterpartViolation, parseActionWithAI, sendReport, submitActionReceipt } from './lib/remote/api';
+import type { CounterpartViolation } from './lib/remote/api';
 import { getRemoteBase } from './lib/remote/config';
 import { getSession } from './lib/remote/token';
 import { syncNow } from './lib/remote/sync';
@@ -1659,6 +1660,39 @@ function EventDetailPage({ template, onBack, onPublish, onToast }: { template: E
   );
 }
 
+/**
+ * 跑腿违规标记：只有对方可标记（发起人标未送达、参与者标加价/拖欠），
+ * 服务端校验双方关系、同卡同类只记一次；被标记者有异议走申诉，成立后由运营撤销扣分。
+ */
+function ErrandViolationPanel({ action, isHost, onMark }: { action: ActionItem; isHost: boolean; onMark: (type: CounterpartViolation, reason: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState('');
+  const type: CounterpartViolation = isHost ? 'errand-delivery' : 'errand-payment';
+  const start = parseStartAt(action.date, action.time);
+  // 还没到开始时间谈不上违约，不给标记入口。
+  if (!start || start.getTime() > Date.now()) return null;
+  return (
+    <div className="fl-card fl-violation">
+      <button type="button" className="text-link" onClick={() => setOpen((current) => !current)}>
+        {isHost ? `标记对方未按约送达（对方 ${CREDIT_RULES['errand-delivery']}）` : `标记临时加价或拖欠报酬（发起人 ${CREDIT_RULES['errand-payment']}）`}
+      </button>
+      {open && (
+        <div className="fl-form">
+          <label className="fl-field">
+            <span>说明（选填，最多 200 字）</span>
+            <input value={reason} maxLength={200} placeholder={isHost ? '例如：约定 18:00 送到宿舍楼下，一直没有送达' : '例如：送达后临时要求加 10 元，否则不给报酬'} onChange={(event) => setReason(event.target.value)} />
+          </label>
+          <p className="fl-note"><Info size={14} />{CREDIT_RULE_LABELS[type]} 只能由对方标记，同一张卡只记一次；被标记者可以申诉，成立后由运营撤销扣分（事件留档不删除）。</p>
+          <div className="fl-form-foot">
+            <button type="button" className="button button-ghost" onClick={() => setOpen(false)}>先不标记</button>
+            <button type="button" className="button button-dark" onClick={() => { onMark(type, reason); setOpen(false); setReason(''); }}>确认标记</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function DetailPage({
   action,
   onBack,
@@ -1671,6 +1705,7 @@ function DetailPage({
   onCopyReport,
   onPatch,
   onReport,
+  onMarkViolation,
   onToast,
   onReadThread,
 }: {
@@ -1685,6 +1720,7 @@ function DetailPage({
   onCopyReport: () => void;
   onPatch: (patch: Partial<ActionItem>) => void;
   onReport: () => void;
+  onMarkViolation: (type: CounterpartViolation, reason: string) => void;
   onToast: (message: string) => void;
   onReadThread: () => void;
 }) {
@@ -1850,6 +1886,9 @@ function DetailPage({
             <summary>更多操作 · 改期 / 取消 / 举报</summary>
             <div className="panel-fold-body">
               <FulfillmentActions action={action} onChange={(patch) => onPatch(patch as Partial<ActionItem>)} onToast={onToast} />
+              {isErrand && !action.cancelledAt && (isHost || action.joinStatus === 'requested') && (
+                <ErrandViolationPanel action={action} isHost={isHost} onMark={onMarkViolation} />
+              )}
               <div className="detail-compliance-row"><button type="button" className="text-link" onClick={onReport}>举报这张行动卡</button><button type="button" className="text-link" onClick={async () => { const url = `${window.location.origin}/#action/${action.id}`; try { await navigator.clipboard.writeText(url); onToast('卡片链接已复制，可以直接发给同路的同学'); } catch { onToast('复制失败，请手动复制地址栏链接'); } }}>复制卡片链接</button><span>本机会留存举报记录；登录云端同步后会同时提交到服务端</span></div>
             </div>
           </details>
@@ -2193,6 +2232,26 @@ export default function App() {
       .catch(() => setToast('举报已保存在本机，但提交到服务端失败，请稍后重试'));
   }
 
+  /** 跑腿违规只能由对方标记，扣分记在对方名下；本机无法扣他人分，未登录时只留一条本机线索。 */
+  async function markViolation(type: CounterpartViolation, reason: string) {
+    const action = selectedAction;
+    const note = reason.trim().slice(0, 200);
+    const label = CREDIT_RULE_LABELS[type];
+    const session = getSession();
+    if (!session || !getRemoteBase()) {
+      appendMessage(action.id, 'system', `想标记「${label}」，但没有登录云端，未提交${note ? `（说明：${note}）` : ''}。本机无法扣减他人信用分。`);
+      setToast('标记对方违约需要登录云端：本机无法扣他人信用分，已把这条记录留在本机线程');
+      return;
+    }
+    try {
+      const result = await markCounterpartViolation(session.token, action.id, type, note);
+      appendMessage(action.id, 'system', `已标记「${label}」，${CREDIT_RULES[type]} 分记在对方名下，对方当前 ${result.score} 分；如有异议可申诉，成立后撤销。`);
+      setToast(`已提交到服务端：${label} ${CREDIT_RULES[type]} 分记在对方名下，对方可申诉`);
+    } catch (error) {
+      setToast(`标记未成功：${error instanceof Error ? error.message : '请稍后重试'}`);
+    }
+  }
+
   function publishAction(action: ActionItem) {
     // 发布前本地预检，与服务端分级拦截一致；服务端仍会二次校验。
     const myEvents = loadFulfillment().events;
@@ -2389,7 +2448,7 @@ export default function App() {
       <main id="main-content" tabIndex={-1}>
         {view === 'home' && <HomePage actions={filterBlocked(actions)} onOpen={goDetail} onPublish={goPublish} onEvents={goEvents} />}
         {view === 'publish' && <PublishPage key={typeof publishInput === 'string' ? publishInput || 'blank' : publishInput.id} initialInput={publishInput} onCancel={goHome} onPublish={publishAction} />}
-        {view === 'detail' && selectedAction && <DetailPage key={selectedAction.id} action={selectedAction} onBack={goHome} onJoin={() => setJoinOpen(true)} onCopy={copyLink} copied={copied} onComplete={completeMeet} onSaveReport={saveReport} onCancelJoin={cancelJoin} onCopyReport={copyReport} onPatch={(patch) => patchAction(selectedAction.id, patch)} onReport={() => setReportTarget(selectedAction)} onToast={setToast} onReadThread={() => { markThreadRead(selectedAction.id); setCloudThreads((current) => ({ ...current, [selectedAction.id]: { ...(current[selectedAction.id] || { unread: 0 }), unread: 0 } })); }} />}
+        {view === 'detail' && selectedAction && <DetailPage key={selectedAction.id} action={selectedAction} onBack={goHome} onJoin={() => setJoinOpen(true)} onCopy={copyLink} copied={copied} onComplete={completeMeet} onSaveReport={saveReport} onCancelJoin={cancelJoin} onCopyReport={copyReport} onPatch={(patch) => patchAction(selectedAction.id, patch)} onReport={() => setReportTarget(selectedAction)} onMarkViolation={markViolation} onToast={setToast} onReadThread={() => { markThreadRead(selectedAction.id); setCloudThreads((current) => ({ ...current, [selectedAction.id]: { ...(current[selectedAction.id] || { unread: 0 }), unread: 0 } })); }} />}
         {view === 'me' && <MePage actions={actions} unreadCount={unreadTotal} onOpen={goDetail} onHome={goHome} onPublish={() => goPublish()} onInbox={goInbox} onTrust={goTrust} onEvents={goEvents} onToast={setToast} />}
         {view === 'inbox' && <InboxPage actions={actions} cloudThreads={Object.entries(cloudThreads).map(([id, value]) => ({ id, title: actions.find((item) => item.id === id)?.title || '同路行动', ...value }))} onOpen={goDetail} onBack={goMe} onHome={goHome} onPublish={() => goPublish()} onToast={setToast} />}
         {view === 'trust' && <TrustCenterPage onBack={goMe} onHome={goHome} onToast={setToast} />}
