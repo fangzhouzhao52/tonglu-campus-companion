@@ -1,4 +1,4 @@
-import { CREDIT_RULES, confirmedReceiptPair, receiptCreditTypes } from './logic';
+import { CREDIT_RULES, confirmedReceiptPair, mergeCreditEventLists, receiptCreditTypes } from './logic';
 import type { ReminderRecord, ReminderItem } from './logic';
 import type { ActionItem, Receipt } from '../../lib/types';
 import type { CreditEvent, CreditEventType, CreditRole, MessageKind, SchedulePatch, ThreadMessage } from './types';
@@ -208,14 +208,19 @@ export function appendReceiptCredits(
   return state;
 }
 
-/** 云端事件按 id 合并，本机旧事件继续保留；计分窗口由 computeCredit 统一处理。 */
+/**
+ * 合并云端事件：先按 id 去重，再让云端覆盖本机的同「行动 + 类型 + 角色」记录。
+ * 云端回执请求超时但服务端已写入时，本机也留了一份；只按 id 去重会把同一次完成算两遍。
+ */
 export function mergeCreditEvents(incoming: unknown[]): FulfillmentState {
   const state = read();
   const normalized = incoming.map(normalizeCreditEvent).filter((event): event is CreditEvent => event !== null);
   const ids = new Set(state.events.map((event) => event.id));
   const additions = normalized.filter((event) => !ids.has(event.id));
   if (!additions.length) return state;
-  return saveFulfillment({ ...state, events: [...state.events, ...additions] });
+  const events = mergeCreditEventLists(state.events, additions);
+  if (events.length === state.events.length && events.every((event, index) => event === state.events[index])) return state;
+  return saveFulfillment({ ...state, events });
 }
 
 export function setSchedule(actionId: string, patch: SchedulePatch): FulfillmentState {

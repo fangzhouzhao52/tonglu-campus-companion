@@ -20,18 +20,11 @@ export type ThreadMessage = {
   at: string;
 };
 
-export type CreditRole = 'host' | 'guest' | 'system';
-export type CreditEventType =
-  | 'complete'
-  | 'no-show'
-  | 'late-cancel'
-  | 'on-time'
-  | 'streak-repair'
-  | 'errand-delivery'
-  | 'errand-payment'
-  | 'host-cancel'
-  | 'report-verified'
-  | 'false-report';
+// 角色与事件类型直接取自共享规则模块，前后端不可能各写一份枚举。
+import type { SharedEventType, SharedRole } from '../../../server/credit-rules.js';
+
+export type CreditRole = SharedRole;
+export type CreditEventType = SharedEventType;
 
 export type CreditEvent = {
   id: string;

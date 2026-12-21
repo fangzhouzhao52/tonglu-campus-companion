@@ -1,67 +1,37 @@
-/** 信用分：初始 60，只统计近 90 天事件并 clamp 到 0~100；旧事件继续留档。 */
+/**
+ * 信用分：初始 60，只统计近 90 天事件并 clamp 到 0~100；旧事件继续留档。
+ * 规则数值与判定逻辑只在 server/credit-rules.js 写一份，前端构建期打包同一份，
+ * 这里只做「落库 + 权限」的服务端职责。
+ */
 import * as store from '../store.js';
 import { ApiError, truncate } from '../http.js';
 import { newId, nowIso } from '../ids.js';
+import {
+  CREDIT_BASE,
+  CREDIT_DELTA,
+  CREDIT_WINDOW_MS,
+  DAILY_POSITIVE_CAP,
+  PAIR_COMPLETE_LIMIT,
+  PAIR_WINDOW_MS,
+  canGrantPositive,
+  receiptCreditTypes,
+  scoreCredit,
+} from '../credit-rules.js';
 
-export const CREDIT_DELTA = {
-  complete: 3,
-  'on-time': 1,
-  'late-cancel': -10,
-  'no-show': -20,
-  'streak-repair': 2,
-  'errand-delivery': -15,
-  'errand-payment': -25,
-  'host-cancel': -15,
-  'report-verified': -30,
-  'false-report': -10,
+export {
+  CREDIT_DELTA,
+  CREDIT_WINDOW_MS,
+  DAILY_POSITIVE_CAP,
+  PAIR_COMPLETE_LIMIT,
+  PAIR_WINDOW_MS,
+  canGrantPositive,
 };
 
-export const CREDIT_INITIAL = 60;
-export const CREDIT_WINDOW_MS = 90 * 24 * 60 * 60 * 1000;
-export const DAILY_POSITIVE_CAP = 9;
-export const PAIR_COMPLETE_LIMIT = 2;
-export const PAIR_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
-const DAY_MS = 24 * 60 * 60 * 1000;
-// 校园业务按中国标准时间划分自然日，避免部署机器时区影响上限。
-const CREDIT_TIMEZONE_OFFSET_MS = 8 * 60 * 60 * 1000;
+export const CREDIT_INITIAL = CREDIT_BASE;
 
-function eventTime(event) {
-  const time = Date.parse(event?.createdAt || event?.at || '');
-  return Number.isFinite(time) ? time : 0;
-}
-
+/** 计分（近 90 天窗口、排除已撤销事件、clamp 0~100）：实现在共享规则模块。 */
 export function scoreCreditEvents(events, now = Date.now()) {
-  const cutoff = now - CREDIT_WINDOW_MS;
-  const total = (Array.isArray(events) ? events : []).reduce((sum, event) => {
-    const at = eventTime(event);
-    if (!at || at < cutoff || at > now || event.reversedAt) return sum;
-    return sum + (Number.isFinite(event?.delta) ? event.delta : 0);
-  }, CREDIT_INITIAL);
-  return Math.min(100, Math.max(0, Math.round(total)));
-}
-
-/** 同一搭档 7 天最多两次完成加分；所有正向事件共用每日 +9 上限。 */
-export function canGrantPositive(events, type, counterpartId, now = Date.now()) {
-  const delta = CREDIT_DELTA[type];
-  if (!Number.isFinite(delta) || delta <= 0) return false;
-  const nowMs = typeof now === 'number' ? now : Date.parse(now instanceof Date ? now.toISOString() : String(now));
-  const list = Array.isArray(events) ? events : [];
-  const active = list.filter((event) => {
-    const at = eventTime(event);
-    return at > 0 && at <= nowMs && !event.reversedAt;
-  });
-  const day = Math.floor((nowMs + CREDIT_TIMEZONE_OFFSET_MS) / DAY_MS);
-  const usedToday = active.reduce((sum, event) => {
-    if (Math.floor((eventTime(event) + CREDIT_TIMEZONE_OFFSET_MS) / DAY_MS) !== day) return sum;
-    return sum + (Number.isFinite(event.delta) && event.delta > 0 ? event.delta : 0);
-  }, 0);
-  if (usedToday + delta > DAILY_POSITIVE_CAP) return false;
-  if (type === 'complete') {
-    const pairCount = active.filter((event) => event.type === 'complete'
-      && event.counterpartId === counterpartId && eventTime(event) >= nowMs - PAIR_WINDOW_MS).length;
-    if (pairCount >= PAIR_COMPLETE_LIMIT) return false;
-  }
-  return true;
+  return scoreCredit(events, now);
 }
 
 /** 信用档位，与前端 creditTier 五档保持一致。 */
@@ -123,25 +93,19 @@ export function appendCreditEvent(userId, actionId, type, role, options = {}) {
   return event;
 }
 
-function appendPositiveEvent(userId, actionId, type, role, options = {}) {
-  const at = Date.parse(options.createdAt || nowIso());
-  const record = creditRecord(userId);
-  if (!canGrantPositive(record.events, type, options.counterpartId, at)) return null;
-  return appendCreditEvent(userId, actionId, type, role, options);
-}
-
-function receiptOnTime(action, guest) {
-  const start = Date.parse(`${action.date}T${action.time}:00`);
-  const confirmedAt = Date.parse(guest.createdAt);
-  return Number.isFinite(start) && Number.isFinite(confirmedAt) && confirmedAt <= start + 2 * 60 * 60 * 1000;
-}
-
-/** 双方 done 回执齐全后，为发起人和该参与者分别记分；单方回执不进入这里。 */
+/**
+ * 双方 done 回执齐全后，为发起人和该参与者分别记分；单方回执不进入这里。
+ * 「记哪些分」全部交给共享规则模块判定（含同一回执去重、搭档 7 天 2 次、每日 +9 上限、
+ * 连续 3 次无违约修复奖励），前端本机演示走同一个函数，两端不会各算一套。
+ * 多参与者时按传入的这位参与者配对，不会把分数记到别人头上。
+ */
 export function grantReceiptCredits(action, guestReceipt) {
   const receipts = Array.isArray(action.receipts) ? action.receipts : [];
   const hostReceipt = receipts.find((item) => item.role === 'host');
   if (!hostReceipt || !guestReceipt || hostReceipt.outcome !== 'done' || guestReceipt.outcome !== 'done') return [];
+
   const createdAt = nowIso();
+  const pair = [hostReceipt, guestReceipt];
   const generated = [];
   const subjects = [
     { userId: action.ownerId, role: 'host', counterpartId: guestReceipt.userId },
@@ -150,32 +114,11 @@ export function grantReceiptCredits(action, guestReceipt) {
 
   for (const subject of subjects) {
     if (!subject.userId) continue;
-    const record = creditRecord(subject.userId);
-    const duplicate = record.events.some((event) => event.actionId === action.id && event.type === 'complete'
-      && event.role === subject.role && (event.receiptId ? event.receiptId === guestReceipt.id : true));
-    if (duplicate) continue;
-    const granted = [
-      appendPositiveEvent(subject.userId, action.id, 'complete', subject.role, {
-        createdAt, counterpartId: subject.counterpartId, receiptId: guestReceipt.id,
-      }),
-    ];
-    if (receiptOnTime(action, guestReceipt)) {
-      granted.push(appendPositiveEvent(subject.userId, action.id, 'on-time', subject.role, {
+    const types = receiptCreditTypes(action, pair, subject.role, creditRecord(subject.userId).events, createdAt);
+    for (const type of types) {
+      generated.push(appendCreditEvent(subject.userId, action.id, type, subject.role, {
         createdAt, counterpartId: subject.counterpartId, receiptId: guestReceipt.id,
       }));
-    }
-
-    const history = creditRecord(subject.userId).events.slice().sort((a, b) => eventTime(a) - eventTime(b));
-    let lastNegative = -1;
-    history.forEach((event, index) => { if (event.delta < 0) lastNegative = index; });
-    const streak = history.slice(lastNegative + 1).filter((event) => event.type === 'complete').length;
-    if (streak > 0 && streak % 3 === 0) {
-      granted.push(appendPositiveEvent(subject.userId, action.id, 'streak-repair', subject.role, {
-        createdAt, counterpartId: subject.counterpartId, receiptId: guestReceipt.id,
-      }));
-    }
-    for (const event of granted) {
-      if (event) generated.push(event);
     }
   }
   return generated;

@@ -1,25 +1,42 @@
-import type { ActionItem, Receipt } from '../../lib/types';
-import type { CreditEvent, CreditEventType, CreditRole, FulfillAction } from './types';
+import type { CreditEvent, CreditEventType, FulfillAction } from './types';
+// 规则的唯一实现在 server/credit-rules.js（纯函数，无 Node/浏览器依赖）：
+// 前端在构建期打包这一份，服务端运行时直接 import，两端不可能各算一套。
+import {
+  CREDIT_BASE,
+  CREDIT_DELTA,
+  CREDIT_WINDOW_DAYS,
+  DAILY_POSITIVE_CAP,
+  PAIR_COMPLETE_LIMIT,
+  PAIR_WINDOW_DAYS,
+  canGrantPositive,
+  confirmedReceiptPair,
+  eventTime,
+  parseStartAt,
+  receiptCreditTypes,
+  receiptIsOnTime,
+  scoreCredit,
+} from '../../../server/credit-rules.js';
 
-export const CREDIT_BASE = 60;
+export {
+  CREDIT_BASE,
+  CREDIT_WINDOW_DAYS,
+  DAILY_POSITIVE_CAP,
+  PAIR_COMPLETE_LIMIT,
+  PAIR_WINDOW_DAYS,
+  canGrantPositive,
+  confirmedReceiptPair,
+  parseStartAt,
+  receiptCreditTypes,
+  receiptIsOnTime,
+};
+
 export const RESCHEDULE_CUTOFF_MINUTES = 120;
 export const REMINDER_LEAD_MINUTES = 30;
 
 const MINUTE_MS = 60_000;
 
-// 规则写在代码里，界面直接引用同一份数字，避免文案和计算不一致。
-export const CREDIT_RULES: Record<CreditEventType, number> = {
-  complete: 3,
-  'on-time': 1,
-  'streak-repair': 2,
-  'late-cancel': -10,
-  'no-show': -20,
-  'host-cancel': -15,
-  'errand-delivery': -15,
-  'errand-payment': -25,
-  'report-verified': -30,
-  'false-report': -10,
-};
+// 分值来自共享规则，界面文案留在这里（纯展示用）。
+export const CREDIT_RULES: Record<CreditEventType, number> = CREDIT_DELTA;
 
 export const CREDIT_RULE_LABELS: Record<CreditEventType, string> = {
   complete: '双方确认完成一次同路',
@@ -34,96 +51,28 @@ export const CREDIT_RULE_LABELS: Record<CreditEventType, string> = {
   'false-report': '恶意虚假举报',
 };
 
-export const CREDIT_WINDOW_DAYS = 90;
-const DAY_MS = 24 * 60 * MINUTE_MS;
-
-/** 解析 YYYY-MM-DD + HH:mm，失败返回 null（不抛错）。 */
-export function parseStartAt(date: string, time: string): Date | null {
-  if (typeof date !== 'string' || typeof time !== 'string') return null;
-  const dateMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date.trim());
-  const timeMatch = /^(\d{1,2}):(\d{2})$/.exec(time.trim());
-  if (!dateMatch || !timeMatch) return null;
-
-  const year = Number(dateMatch[1]);
-  const month = Number(dateMatch[2]);
-  const day = Number(dateMatch[3]);
-  const hours = Number(timeMatch[1]);
-  const minutes = Number(timeMatch[2]);
-
-  if (month < 1 || month > 12) return null;
-  if (day < 1 || day > 31) return null;
-  if (hours > 23 || minutes > 59) return null;
-
-  const result = new Date(year, month - 1, day, hours, minutes, 0, 0);
-  // 回读校验，挡掉 2026-02-31 这类不存在的日期。
-  if (result.getFullYear() !== year || result.getMonth() !== month - 1 || result.getDate() !== day) return null;
-  return result;
-}
-
 export function actionStartAt(action: FulfillAction): Date | null {
   return parseStartAt(action.date, action.time);
 }
 
 export function creditEventTime(event: Pick<CreditEvent, 'createdAt' | 'at'>): number {
-  const value = event.createdAt || event.at;
-  const time = new Date(value).getTime();
-  return Number.isNaN(time) ? 0 : time;
+  return eventTime(event);
 }
 
+/** 近 90 天滚动窗口计分：窗口外与未来事件不计分，被撤销的事件不计分，clamp 0~100。 */
 export function computeCredit(events: CreditEvent[], now: Date = new Date()): number {
-  const nowMs = now.getTime();
-  const cutoff = nowMs - CREDIT_WINDOW_DAYS * DAY_MS;
-  const total = (events ?? []).reduce((sum, event) => {
-    const at = creditEventTime(event);
-    if (event.reversedAt || !at || at < cutoff || at > nowMs) return sum;
-    const delta = typeof event?.delta === 'number' && Number.isFinite(event.delta) ? event.delta : 0;
-    return sum + delta;
-  }, CREDIT_BASE);
-  return Math.max(0, Math.min(100, Math.round(total)));
+  return scoreCredit(events, now);
 }
 
-type ReceiptCredit = Pick<Receipt, 'id' | 'role' | 'outcome' | 'createdAt' | 'userId'>;
-
-export function confirmedReceiptPair(receipts: ReceiptCredit[] | undefined): { host: ReceiptCredit; guest: ReceiptCredit } | null {
-  const host = (receipts ?? []).find((receipt) => receipt.role === 'host');
-  const guest = (receipts ?? []).find((receipt) => receipt.role === 'guest');
-  return host && guest ? { host, guest } : null;
-}
-
-/** 按时以参与者的碰头回执为准：不晚于开始后的两小时。 */
-export function receiptIsOnTime(action: Pick<ActionItem, 'date' | 'time'>, guest: ReceiptCredit): boolean {
-  const start = parseStartAt(action.date, action.time);
-  const confirmedAt = new Date(guest.createdAt).getTime();
-  return Boolean(start && !Number.isNaN(confirmedAt) && confirmedAt <= start.getTime() + 2 * 60 * MINUTE_MS);
-}
-
-/** 双方均确认完成后，为当前角色生成应有的事件类型；已有同回执记录时不重复加分。 */
-export function receiptCreditTypes(
-  action: Pick<ActionItem, 'id' | 'date' | 'time'>,
-  receipts: ReceiptCredit[] | undefined,
-  role: CreditRole,
-  existingEvents: CreditEvent[],
-  now: Date = new Date(),
-): CreditEventType[] {
-  if (role !== 'host' && role !== 'guest') return [];
-  const pair = confirmedReceiptPair(receipts);
-  if (!pair || pair.host.outcome !== 'done' || pair.guest.outcome !== 'done') return [];
-  const already = existingEvents.some((event) => event.actionId === action.id && event.type === 'complete' && event.role === role
-    && (event.receiptId ? event.receiptId === pair.guest.id : true));
-  if (already) return [];
-
-  const types: CreditEventType[] = ['complete'];
-  if (receiptIsOnTime(action, pair.guest)) types.push('on-time');
-
-  const nowMs = now.getTime();
-  const history = existingEvents
-    .filter((event) => creditEventTime(event) <= nowMs)
-    .sort((a, b) => creditEventTime(a) - creditEventTime(b));
-  let lastNegative = -1;
-  history.forEach((event, index) => { if (event.delta < 0) lastNegative = index; });
-  const completedSinceNegative = history.slice(lastNegative + 1).filter((event) => event.type === 'complete').length + 1;
-  if (completedSinceNegative > 0 && completedSinceNegative % 3 === 0) types.push('streak-repair');
-  return types;
+/**
+ * 合并本机与云端事件：云端为准。
+ * 云端回执请求超时但服务端其实已写入时，本机也会留一份事件；两者 id 不同，
+ * 只按 id 去重会把同一次完成算两遍，所以同一「行动 + 类型 + 角色」的本机记录一律让位给云端。
+ */
+export function mergeCreditEventLists(local: CreditEvent[], incoming: CreditEvent[]): CreditEvent[] {
+  const cloudKeys = new Set(incoming.map((event) => `${event.actionId}|${event.type}|${event.role}`));
+  const kept = (local ?? []).filter((event) => !cloudKeys.has(`${event.actionId}|${event.type}|${event.role}`));
+  return [...kept, ...incoming];
 }
 
 export function creditTier(score: number): { label: string; tone: 'good' | 'warn' | 'risk' } {
