@@ -130,11 +130,18 @@ function normalizeFields(input, mode) {
   return out;
 }
 
-/** 计算对外展示的 current：参与者人数 + 发布者，且不超过 total */
+/**
+ * 计算对外展示的 current：参与者人数 + 发布者，且不超过 total。
+ * declaredCurrent 是发布者建卡时申报的起始人数（例如「我和室友一起来」），只在建卡/改卡时写入，
+ * 之后不随参与者增减漂移——否则移除报名者（婉拒）后 current 会被自己抬过的值锁住，席位放不出来。
+ * 老数据没有 declaredCurrent 时退回原有行为（以当前 current 为基线）。
+ */
 function syncCurrent(action) {
   const participants = Array.isArray(action.participants) ? action.participants : [];
   const derived = participants.length + 1;
-  const declared = Number.isFinite(action.current) ? action.current : 1;
+  const declared = Number.isFinite(action.declaredCurrent)
+    ? action.declaredCurrent
+    : Number.isFinite(action.current) ? action.current : 1;
   action.current = Math.min(action.total, Math.max(declared, derived));
   return action;
 }
@@ -219,6 +226,8 @@ export function createAction(ctx) {
     job: normalizeJob(input.job),
     delivery: normalizeDelivery(input.delivery),
     participants: [],
+    // 申报基线只在建卡时定一次，之后 current 由参与者人数派生
+    declaredCurrent: Number.isFinite(fields.current) ? fields.current : 1,
     createdAt: timestamp,
     updatedAt: timestamp,
   };
@@ -239,6 +248,10 @@ export function patchAction(ctx) {
   const fields = normalizeFields(patch, 'patch');
   if (Object.hasOwn(patch, 'title') && !fields.title) {
     throw new ApiError(400, 'VALIDATION_ERROR', 'action.title 不能为空');
+  }
+  // 发布者显式改人数时，把它当作新的申报基线
+  if (Object.hasOwn(patch, 'current') && Number.isFinite(fields.current)) {
+    fields.declaredCurrent = fields.current;
   }
   Object.assign(action, fields, { updatedAt: nowIso() });
   syncCurrent(action);
@@ -294,6 +307,11 @@ export function submitReceipt(ctx) {
   if (!isHost && !isGuest) throw new ApiError(403, 'NOT_PARTICIPANT', '只有发布者和已申请的参与者可以提交回执');
 
   const role = isHost ? 'host' : 'guest';
+  // 受限档（40–59）报名后需发起人人工确认；未确认前不能提交回执，也就拿不到完成加分。
+  const mine = Array.isArray(action.participants) ? action.participants.find((item) => item.userId === ctx.user.id) : undefined;
+  if (!isHost && mine?.needsConfirm) {
+    throw new ApiError(403, 'NEEDS_HOST_CONFIRM', '你的信用档位需发起人确认后才能成行，暂不能提交回执');
+  }
   if (!Array.isArray(action.receipts)) action.receipts = [];
   const existing = action.receipts.find((item) => item.userId === ctx.user.id);
   if (existing) {
@@ -391,4 +409,53 @@ export function joinAction(ctx) {
   store.save();
 
   return { data: { action: present(action), messages: thread } };
+}
+
+/**
+ * 发起人人工确认受限档（信用 40–59）的报名：
+ * - approve !== false：清掉 needsConfirm 并记 confirmedAt，之后对方才能提交回执计分；
+ * - approve === false：把该报名者从参与者里移除（婉拒），席位释放。
+ * 只有发布者能调用；没有待确认标记的报名者返回 409，避免重复确认刷消息。
+ */
+export function confirmParticipant(ctx) {
+  const action = locate(ctx.params.id);
+  if (!action) throw new ApiError(404, 'NOT_FOUND', '行动不存在');
+  if (action.ownerId !== ctx.user.id) throw new ApiError(403, 'FORBIDDEN', '只有发布者可以确认报名');
+
+  const userId = truncate(str(ctx.body.userId).trim(), 128);
+  if (!userId) throw new ApiError(400, 'INVALID_USER_ID', 'userId 不能为空');
+
+  const participants = Array.isArray(action.participants) ? action.participants : [];
+  const index = participants.findIndex((item) => item.userId === userId);
+  if (index === -1) throw new ApiError(404, 'PARTICIPANT_NOT_FOUND', '这个人没有报名该行动');
+  if (!participants[index].needsConfirm) {
+    throw new ApiError(409, 'NOT_PENDING', '该报名不需要人工确认');
+  }
+
+  const approve = ctx.body.approve !== false;
+  const at = nowIso();
+  const thread = ensureThread(action.id);
+  const name = participants[index].username || '报名者';
+
+  if (approve) {
+    participants[index] = { ...participants[index], needsConfirm: false, confirmedAt: at };
+  } else {
+    participants.splice(index, 1);
+  }
+  action.participants = participants;
+  action.updatedAt = at;
+  syncCurrent(action);
+
+  thread.push({
+    id: newId('m'),
+    actionId: action.id,
+    kind: 'system',
+    authorId: ctx.user.id,
+    authorName: ctx.user.username,
+    text: approve ? `发起人也确认了 ${name} 的参与（信用受限档需人工确认）` : `发起人未通过 ${name} 的报名`,
+    at,
+  });
+  store.save();
+
+  return { data: { action: present(action), messages: thread, approved: approve } };
 }

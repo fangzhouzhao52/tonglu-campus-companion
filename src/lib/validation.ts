@@ -1,5 +1,5 @@
 import type { MapPoint } from '../Amap';
-import type { Accent, ActionItem, Category, ErrandDelivery, JoinStatus } from './types';
+import type { Accent, ActionItem, Category, ErrandDelivery, JoinStatus, Participant } from './types';
 import { receiptFromLegacy, sanitizeReceipt } from '../modules/receipt';
 import { tomorrow } from './utils';
 
@@ -108,12 +108,30 @@ export function sanitizeAction(raw: unknown): ActionItem | null {
     report: receipt ? receipt.note : cleanText(item.report).slice(0, 40),
     receipt,
     receipts,
+    participants: sanitizeParticipants(item.participants),
     cancelledAt: typeof item.cancelledAt === 'string' && !Number.isNaN(new Date(item.cancelledAt).getTime()) ? item.cancelledAt : undefined,
     userCreated: item.userCreated === true,
     job,
     delivery,
     minCredit: typeof item.minCredit === 'number' && Number.isFinite(item.minCredit) ? clampNumber(item.minCredit, 0, 1, 100) : undefined,
   };
+}
+
+/** 云端报名名单清洗：只保留展示与确认流程需要的字段，非法条目整条丢弃。 */
+function sanitizeParticipants(raw: unknown): Participant[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const list = raw
+    .filter((entry): entry is Record<string, unknown> => Boolean(entry) && typeof entry === 'object')
+    .map((entry) => ({
+      userId: cleanText(entry.userId),
+      username: cleanText(entry.username, '同路人').slice(0, 40),
+      at: typeof entry.at === 'string' && !Number.isNaN(new Date(entry.at).getTime()) ? entry.at : new Date().toISOString(),
+      ...(cleanText(entry.note) ? { note: cleanText(entry.note).slice(0, 200) } : {}),
+      ...(entry.needsConfirm === true ? { needsConfirm: true } : {}),
+      ...(typeof entry.confirmedAt === 'string' && !Number.isNaN(new Date(entry.confirmedAt).getTime()) ? { confirmedAt: entry.confirmedAt } : {}),
+    }))
+    .filter((entry) => entry.userId.length > 0);
+  return list.length ? list : undefined;
 }
 
 /** 跑腿互助的送达信息清洗：非跑腿卡一律丢弃；字段非法时逐项兜底，全空则不保留。 */

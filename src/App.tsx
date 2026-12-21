@@ -107,7 +107,7 @@ import {
 import type { EventSession } from './modules/eventlog';
 import { AssistantPanel } from './modules/assistant/AssistantPanel';
 import { parseIntent } from './modules/assistant/parseIntent';
-import { enrichActionWithAI, getRecommendReasons, markCounterpartViolation, parseActionWithAI, sendReport, submitActionReceipt } from './lib/remote/api';
+import { confirmParticipant, enrichActionWithAI, getRecommendReasons, markCounterpartViolation, parseActionWithAI, sendReport, submitActionReceipt } from './lib/remote/api';
 import type { CounterpartViolation } from './lib/remote/api';
 import { getRemoteBase } from './lib/remote/config';
 import { getSession } from './lib/remote/token';
@@ -1661,6 +1661,39 @@ function EventDetailPage({ template, onBack, onPublish, onToast }: { template: E
 }
 
 /**
+ * 发起人视角的待确认报名：信用受限档（40–59）报名后必须人工确认才能成行。
+ * 确认前对方提交回执会被服务端拒绝（403 NEEDS_HOST_CONFIRM），因此不确认就不会产生完成加分。
+ */
+function PendingConfirms({ action, onConfirm }: { action: ActionItem; onConfirm: (userId: string, approve: boolean) => void }) {
+  const pending = (action.participants ?? []).filter((item) => item.needsConfirm);
+  if (!pending.length) return null;
+  return (
+    <div className="fl-card fl-confirm-list">
+      <div className="fl-card-head">
+        <div>
+          <span className="fl-eyebrow">CONFIRM</span>
+          <h2>{pending.length} 位报名者等你确认</h2>
+          <p>对方信用分在 40–59（受限档），按规则需你人工确认后这次同路才算成行。</p>
+        </div>
+        <span className="fl-chip">仅发起人</span>
+      </div>
+      <ul className="fl-rules">
+        {pending.map((item) => (
+          <li key={item.userId}>
+            <span>{item.username}{item.note ? `：${item.note}` : ''}</span>
+            <span className="fl-confirm-buttons">
+              <button type="button" className="button button-dark" onClick={() => onConfirm(item.userId, true)}>确认参与</button>
+              <button type="button" className="button button-ghost" onClick={() => onConfirm(item.userId, false)}>婉拒</button>
+            </span>
+          </li>
+        ))}
+      </ul>
+      <p className="fl-note"><Info size={14} />确认与婉拒都会写进这张卡的消息线程；婉拒会释放席位。未确认前对方无法提交回执，也就不会记完成分。</p>
+    </div>
+  );
+}
+
+/**
  * 跑腿违规标记：只有对方可标记（发起人标未送达、参与者标加价/拖欠），
  * 服务端校验双方关系、同卡同类只记一次；被标记者有异议走申诉，成立后由运营撤销扣分。
  */
@@ -1706,6 +1739,7 @@ function DetailPage({
   onPatch,
   onReport,
   onMarkViolation,
+  onConfirmParticipant,
   onToast,
   onReadThread,
 }: {
@@ -1721,6 +1755,7 @@ function DetailPage({
   onPatch: (patch: Partial<ActionItem>) => void;
   onReport: () => void;
   onMarkViolation: (type: CounterpartViolation, reason: string) => void;
+  onConfirmParticipant: (userId: string, approve: boolean) => void;
   onToast: (message: string) => void;
   onReadThread: () => void;
 }) {
@@ -1865,6 +1900,7 @@ function DetailPage({
         </div>
         <aside className="join-panel">
           <div className="join-panel-top"><span>{isJob ? '兼职席位' : isErrand ? '互助席位' : '同行席位'}</span><strong>{action.current}<small> / {action.total}</small></strong><div className="seat-dots">{Array.from({ length: action.total }).map((_, index) => <span key={index} className={index < action.current ? 'filled' : ''} />)}</div><p>{receipt ? `已在 ${receiptDate(receipt.createdAt)} 留下回执` : isHost ? '等待同路的人发现这张行动卡' : remaining > 0 ? `还有 ${remaining} 个位置，刚好可以一起` : '这次人数已满，可以看看其他行动'}</p></div>
+          {isHost && <PendingConfirms action={action} onConfirm={onConfirmParticipant} />}
           <div className="host-card"><Avatar initials={action.host.initials} /><div><span>{isJob ? '发布人 · 未认证' : '发起人'}</span><strong>{action.host.name}</strong><p>{action.host.meta}</p></div></div>
           <button className="button button-primary join-button" disabled={Boolean(receipt) || action.joinStatus !== 'none' || remaining === 0} onClick={onJoin}>{action.completed || action.joinStatus === 'requested' ? <Check size={18} /> : <HeartHandshake size={18} />}{joinText}</button>
           {canSubmitReceipt && (
@@ -2403,6 +2439,29 @@ export default function App() {
     setToast(confirmed ? '双方回执已在本机确认，信用事件已记录' : '回执已保存在本机，等待另一方确认；单方回执不加信用分');
   }
 
+  /** 发起人确认/婉拒受限档报名：必须走云端，本机无法代替服务端放行回执与加分。 */
+  async function confirmParticipantDecision(userId: string, approve: boolean) {
+    const action = selectedAction;
+    const session = getSession();
+    if (!session || !getRemoteBase()) {
+      setToast('确认报名需要登录云端：报名名单与回执门禁都在服务端，本机点不了');
+      return;
+    }
+    const name = action.participants?.find((item) => item.userId === userId)?.username ?? '对方';
+    try {
+      const result = await confirmParticipant(session.token, action.id, userId, approve);
+      const participants = result.action.participants ?? [];
+      setActions((current) => current.map((item) => item.id === action.id ? {
+        ...item,
+        participants,
+        current: result.action.current ?? item.current,
+      } : item));
+      setToast(approve ? `已确认 ${name} 参与，对方现在可以提交回执` : `已婉拒 ${name} 的报名，席位已释放`);
+    } catch (error) {
+      setToast(`操作未成功：${error instanceof Error ? error.message : '请稍后重试'}`);
+    }
+  }
+
   function saveReport(report: string) {
     const note = report.trim().slice(0, 40);
     setActions((current) => current.map((action) => action.id === selectedAction.id ? {
@@ -2448,7 +2507,7 @@ export default function App() {
       <main id="main-content" tabIndex={-1}>
         {view === 'home' && <HomePage actions={filterBlocked(actions)} onOpen={goDetail} onPublish={goPublish} onEvents={goEvents} />}
         {view === 'publish' && <PublishPage key={typeof publishInput === 'string' ? publishInput || 'blank' : publishInput.id} initialInput={publishInput} onCancel={goHome} onPublish={publishAction} />}
-        {view === 'detail' && selectedAction && <DetailPage key={selectedAction.id} action={selectedAction} onBack={goHome} onJoin={() => setJoinOpen(true)} onCopy={copyLink} copied={copied} onComplete={completeMeet} onSaveReport={saveReport} onCancelJoin={cancelJoin} onCopyReport={copyReport} onPatch={(patch) => patchAction(selectedAction.id, patch)} onReport={() => setReportTarget(selectedAction)} onMarkViolation={markViolation} onToast={setToast} onReadThread={() => { markThreadRead(selectedAction.id); setCloudThreads((current) => ({ ...current, [selectedAction.id]: { ...(current[selectedAction.id] || { unread: 0 }), unread: 0 } })); }} />}
+        {view === 'detail' && selectedAction && <DetailPage key={selectedAction.id} action={selectedAction} onBack={goHome} onJoin={() => setJoinOpen(true)} onCopy={copyLink} copied={copied} onComplete={completeMeet} onSaveReport={saveReport} onCancelJoin={cancelJoin} onCopyReport={copyReport} onPatch={(patch) => patchAction(selectedAction.id, patch)} onReport={() => setReportTarget(selectedAction)} onMarkViolation={markViolation} onConfirmParticipant={confirmParticipantDecision} onToast={setToast} onReadThread={() => { markThreadRead(selectedAction.id); setCloudThreads((current) => ({ ...current, [selectedAction.id]: { ...(current[selectedAction.id] || { unread: 0 }), unread: 0 } })); }} />}
         {view === 'me' && <MePage actions={actions} unreadCount={unreadTotal} onOpen={goDetail} onHome={goHome} onPublish={() => goPublish()} onInbox={goInbox} onTrust={goTrust} onEvents={goEvents} onToast={setToast} />}
         {view === 'inbox' && <InboxPage actions={actions} cloudThreads={Object.entries(cloudThreads).map(([id, value]) => ({ id, title: actions.find((item) => item.id === id)?.title || '同路行动', ...value }))} onOpen={goDetail} onBack={goMe} onHome={goHome} onPublish={() => goPublish()} onToast={setToast} />}
         {view === 'trust' && <TrustCenterPage onBack={goMe} onHome={goHome} onToast={setToast} />}

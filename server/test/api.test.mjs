@@ -1090,6 +1090,123 @@ test('发布拦截：新手期无完成记录不能发兼职卡；冻结档不�
   assert.equal(frozen.json.error.code, 'CREDIT_LIMITED');
 });
 
+test('受限档报名需发起人确认：未确认不能交回执，确认后放行，婉拒释放席位', async () => {
+  const host = await registerUser('cfm_host');
+  const limited = await registerUser('cfm_limited');
+  const card = 'act_cfm';
+
+  // 一次爽约：60 → 40，正落在受限档下沿（40–59）
+  await api(server.baseUrl, 'POST', '/api/me/credit', { token: limited.token, body: { actionId: card, type: 'no-show' } });
+  const limitedCredit = await api(server.baseUrl, 'GET', '/api/me/credit', { token: limited.token });
+  assert.equal(limitedCredit.json.data.score, 40);
+
+  const created = await api(server.baseUrl, 'POST', '/api/actions', {
+    token: host.token,
+    body: { action: makeAction({ id: card, title: '受限档确认卡' }) },
+  });
+  assert.equal(created.status, 201);
+
+  const joined = await api(server.baseUrl, 'POST', `/api/actions/${card}/join`, { token: limited.token, body: { message: '我想参加' } });
+  assert.equal(joined.status, 200);
+  assert.equal(joined.json.data.action.participants[0].needsConfirm, true);
+  assert.ok(joined.json.data.messages.at(-1).text.includes('待发布者确认'));
+
+  // 越权：报名者自己不能确认自己
+  const forbidden = await api(server.baseUrl, 'POST', `/api/actions/${card}/confirm`, {
+    token: limited.token,
+    body: { userId: limited.user.id },
+  });
+  assert.equal(forbidden.status, 403);
+  assert.equal(forbidden.json.error.code, 'FORBIDDEN');
+
+  // 未确认前提交回执 → 403，也就拿不到完成加分
+  const blocked = await api(server.baseUrl, 'POST', `/api/actions/${card}/receipts`, {
+    token: limited.token,
+    body: { receipt: { outcome: 'done', attendees: 2 } },
+  });
+  assert.equal(blocked.status, 403);
+  assert.equal(blocked.json.error.code, 'NEEDS_HOST_CONFIRM');
+
+  const confirmed = await api(server.baseUrl, 'POST', `/api/actions/${card}/confirm`, {
+    token: host.token,
+    body: { userId: limited.user.id },
+  });
+  assert.equal(confirmed.status, 200);
+  assert.equal(confirmed.json.data.approved, true);
+  assert.equal(confirmed.json.data.action.participants[0].needsConfirm, false);
+  assert.ok(confirmed.json.data.action.participants[0].confirmedAt);
+  assert.ok(confirmed.json.data.messages.at(-1).text.includes('发起人也确认了'));
+
+  // 已确认的报名不能重复确认
+  const again = await api(server.baseUrl, 'POST', `/api/actions/${card}/confirm`, {
+    token: host.token,
+    body: { userId: limited.user.id },
+  });
+  assert.equal(again.status, 409);
+  assert.equal(again.json.error.code, 'NOT_PENDING');
+
+  const receipt = await api(server.baseUrl, 'POST', `/api/actions/${card}/receipts`, {
+    token: limited.token,
+    body: { receipt: { outcome: 'done', attendees: 2, note: '已到场' } },
+  });
+  assert.equal(receipt.status, 201);
+
+  // 婉拒：另一位受限档报名者被移除，线程留痕
+  const limited2 = await registerUser('cfm_limited2');
+  await api(server.baseUrl, 'POST', '/api/me/credit', { token: limited2.token, body: { actionId: card, type: 'no-show' } });
+  await api(server.baseUrl, 'POST', `/api/actions/${card}/join`, { token: limited2.token, body: {} });
+  const rejected = await api(server.baseUrl, 'POST', `/api/actions/${card}/confirm`, {
+    token: host.token,
+    body: { userId: limited2.user.id, approve: false },
+  });
+  assert.equal(rejected.status, 200);
+  assert.equal(rejected.json.data.approved, false);
+  assert.equal(rejected.json.data.action.participants.some((item) => item.userId === limited2.user.id), false);
+  assert.ok(rejected.json.data.messages.at(-1).text.includes('未通过'));
+
+  const missingUser = await api(server.baseUrl, 'POST', `/api/actions/${card}/confirm`, {
+    token: host.token,
+    body: { userId: 'u_nobody' },
+  });
+  assert.equal(missingUser.status, 404);
+  assert.equal(missingUser.json.error.code, 'PARTICIPANT_NOT_FOUND');
+
+  const missingId = await api(server.baseUrl, 'POST', `/api/actions/${card}/confirm`, { token: host.token, body: {} });
+  assert.equal(missingId.status, 400);
+  assert.equal(missingId.json.error.code, 'INVALID_USER_ID');
+});
+
+test('席位计算：申报基线不漂移，婉拒后 current 真正回落', async () => {
+  const host = await registerUser('seat_host');
+  const guest = await registerUser('seat_guest');
+  const normal = await registerUser('seat_normal');
+  const id = 'act_seat';
+
+  // 一次爽约 → 40 分（受限档），报名后需人工确认，才有婉拒路径
+  await api(server.baseUrl, 'POST', '/api/me/credit', { token: guest.token, body: { actionId: id, type: 'no-show' } });
+
+  const created = await api(server.baseUrl, 'POST', '/api/actions', {
+    token: host.token,
+    body: { action: makeAction({ id, current: 2, total: 4 }) },
+  });
+  assert.equal(created.status, 201);
+  assert.equal(created.json.data.action.current, 2, '无人报名时保持发布者申报的 2 人');
+  assert.equal(created.json.data.action.declaredCurrent, 2);
+
+  await api(server.baseUrl, 'POST', `/api/actions/${id}/join`, { token: guest.token, body: {} });
+  await api(server.baseUrl, 'POST', `/api/actions/${id}/join`, { token: normal.token, body: {} });
+  const listed = await api(server.baseUrl, 'GET', '/api/actions');
+  assert.equal(listed.json.data.actions.find((item) => item.id === id).current, 3, '两人报名后按人数派生为 3');
+
+  const declined = await api(server.baseUrl, 'POST', `/api/actions/${id}/confirm`, {
+    token: host.token,
+    body: { userId: guest.user.id, approve: false },
+  });
+  assert.equal(declined.status, 200);
+  assert.equal(declined.json.data.action.participants.length, 1);
+  assert.equal(declined.json.data.action.current, 2, '婉拒后席位释放，不被自己抬过的 3 锁住');
+});
+
 test('审计撤销：申诉成立后撤销扣分，计分排除且留档；校验 key 与 404', async () => {
   const dir = makeTempDataDir();
   const key = 'test-reverse-key';

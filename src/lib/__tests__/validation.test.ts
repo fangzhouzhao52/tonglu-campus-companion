@@ -21,6 +21,32 @@ describe('sanitizeAction', () => {
     expect(sanitizeAction({ id: '   ', title: '   ' })).toBeNull();
   });
 
+  it('保留云端报名名单与受限档待确认标记，丢弃非法条目', () => {
+    const action = sanitizeAction({
+      id: 'a-confirm',
+      title: '需要确认的卡',
+      participants: [
+        { userId: 'u1', username: '小明', at: '2026-12-21T10:00:00.000Z', needsConfirm: true, note: '我想参加' },
+        { userId: 'u2', username: '小红', at: '2026-12-21T11:00:00.000Z', confirmedAt: '2026-12-21T12:00:00.000Z' },
+        { username: '没有 id' },
+        'not-an-object',
+      ],
+    });
+
+    expect(action?.participants).toHaveLength(2);
+    expect(action?.participants?.[0]).toEqual({
+      userId: 'u1',
+      username: '小明',
+      at: '2026-12-21T10:00:00.000Z',
+      note: '我想参加',
+      needsConfirm: true,
+    });
+    expect(action?.participants?.[1].needsConfirm).toBeUndefined();
+    expect(action?.participants?.[1].confirmedAt).toBe('2026-12-21T12:00:00.000Z');
+    // 本机自建卡没有报名名单时不凭空造字段
+    expect(sanitizeAction({ id: 'a-local', title: '本机卡' })?.participants).toBeUndefined();
+  });
+
   it('对错误类型与超范围字段补齐默认值', () => {
     const action = sanitizeAction({
       id: 'a1',

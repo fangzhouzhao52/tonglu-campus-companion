@@ -276,6 +276,22 @@ export function joinAction(token: string, id: string, message: string): Promise<
 }
 
 /**
+ * 发起人人工确认信用受限档（40–59）的报名：approve=false 为婉拒（移除该报名者）。
+ * 只有发布者能调用；对方报名不需要确认时服务端返回 409 NOT_PENDING。
+ */
+export function confirmParticipant(
+  token: string,
+  id: string,
+  userId: string,
+  approve = true,
+): Promise<{ action: RemoteAction; messages: ThreadMessage[]; approved: boolean }> {
+  return request<{ action: RemoteAction; messages: ThreadMessage[]; approved: boolean }>(
+    `/api/actions/${encodeURIComponent(id)}/confirm`,
+    { method: 'POST', body: { userId, approve }, token },
+  );
+}
+
+/**
  * 删除自己发布的行动卡（DELETE /api/actions/:id）。
  * 服务端会一并清掉该卡的线程消息与推送提醒；非发布者得到 403，卡不存在得到 404。
  */

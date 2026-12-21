@@ -60,6 +60,18 @@ export type ErrandDelivery = {
 /** 完成回执：所有「完成 / 到场」记录的唯一事实源。 */
 export type ReceiptOutcome = 'done' | 'partial' | 'missed';
 
+/** 云端报名记录：受限档（信用 40–59）报名带 needsConfirm，需发起人人工确认后才能成行。 */
+export type Participant = {
+  userId: string;
+  username: string;
+  /** ISO 报名时间 */
+  at: string;
+  note?: string;
+  needsConfirm?: boolean;
+  /** 发起人确认时间；未确认时缺省。 */
+  confirmedAt?: string;
+};
+
 export type Receipt = {
   id: string;
   outcome: ReceiptOutcome;
@@ -105,6 +117,8 @@ export type ActionItem = {
   receipt?: Receipt;
   /** 发起人与各参与者分别提交的回执；单方提交不会触发完成加分。 */
   receipts?: Receipt[];
+  /** 云端报名名单；本机自建卡没有该字段。受限档报名带 needsConfirm 待发起人确认。 */
+  participants?: Participant[];
   cancelledAt?: string;
   userCreated?: boolean;
   job?: JobDetails;

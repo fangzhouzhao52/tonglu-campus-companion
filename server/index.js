@@ -88,6 +88,8 @@ const ROUTES = [
   { method: 'PATCH', path: '/api/actions/:id', handler: actionHandlers.patchAction, auth: true },
   { method: 'DELETE', path: '/api/actions/:id', handler: actionHandlers.deleteAction, auth: true },
   { method: 'POST', path: '/api/actions/:id/join', handler: actionHandlers.joinAction, auth: true },
+  // 发起人人工确认信用受限档（40–59）的报名；approve=false 为婉拒
+  { method: 'POST', path: '/api/actions/:id/confirm', handler: actionHandlers.confirmParticipant, auth: true },
   { method: 'POST', path: '/api/actions/:id/receipts', handler: actionHandlers.submitReceipt, auth: true },
   { method: 'GET', path: '/api/threads/:actionId', handler: threadHandlers.listMessages, auth: true, body: false },
   {

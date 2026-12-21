@@ -588,6 +588,23 @@
   font-weight: 700;
 }
 
+/* 发起人确认受限档报名：待确认列表与两个小按钮 */
+.fl-confirm-list .fl-rules li {
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.fl-confirm-buttons {
+  display: inline-flex;
+  gap: 8px;
+  flex: none;
+}
+
+.fl-confirm-buttons .button {
+  padding: 6px 12px;
+  font-size: 12px;
+}
+
 .fl-rules .plus,
 .fl-delta.plus {
   color: #1f7a4d;
