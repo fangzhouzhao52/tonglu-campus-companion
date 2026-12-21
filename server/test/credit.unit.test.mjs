@@ -12,7 +12,7 @@ import {
   rewardAmount,
   canGrantPositive,
 } from '../handlers/credit.js';
-import { receiptCreditTypes } from '../credit-rules.js';
+import { parseStartAt, receiptCreditTypes, receiptIsOnTime } from '../credit-rules.js';
 
 const NOW = new Date('2026-12-21T12:00:00Z');
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -175,4 +175,64 @@ test('连续 3 次无违约给修复奖励，违约会中断计数，撤销事�
     ev({ id: 'v2', actionId: 'old-2', receiptId: 'x2', counterpartId: 'user-host', createdAt: today, reversedAt: today }),
   ];
   assert.ok(receiptCreditTypes(R_ACTION, [rc('host'), rc('guest')], 'guest', reversedPair, R_NOW).includes('complete'));
+});
+
+test('开始时间解析不出来时不判按时，脏数据不会白送加分', () => {
+  const broken = { id: 'a2', date: '2026-02-31', time: '10:00' };
+  assert.deepEqual(receiptCreditTypes(broken, [rc('host'), rc('guest')], 'guest', [], R_NOW), ['complete']);
+  assert.equal(receiptIsOnTime(broken, rc('guest')), false);
+  assert.equal(receiptIsOnTime({ id: 'a3', date: '', time: '' }, rc('guest')), false);
+  // 回执没有 createdAt 时同样不判按时
+  assert.equal(receiptIsOnTime(R_ACTION, rc('guest', { createdAt: '' })), false);
+});
+
+/* ===== parseStartAt：日期/时间解析边界，前端建卡校验与服务端按时判定共用同一份实现 ===== */
+
+test('parseStartAt：合法输入按本地时间解析，容忍一位数小时与首尾空格', () => {
+  const parsed = parseStartAt('2026-12-21', '10:30');
+  assert.ok(parsed instanceof Date);
+  assert.equal(parsed.getFullYear(), 2026);
+  assert.equal(parsed.getMonth(), 11);
+  assert.equal(parsed.getDate(), 21);
+  assert.equal(parsed.getHours(), 10);
+  assert.equal(parsed.getMinutes(), 30);
+  assert.equal(parsed.getSeconds(), 0);
+  assert.equal(parsed.getMilliseconds(), 0);
+
+  const loose = parseStartAt(' 2026-12-21 ', ' 9:05 ');
+  assert.equal(loose?.getHours(), 9);
+  assert.equal(loose?.getMinutes(), 5);
+  assert.ok(parseStartAt('2026-12-21', '0:00'), '零点合法');
+  assert.ok(parseStartAt('2026-12-21', '23:59'), '当日最后一分钟合法');
+});
+
+test('parseStartAt：不存在的日期与越界字段返回 null，不抛错也不静默进位', () => {
+  assert.equal(parseStartAt('2026-02-31', '10:00'), null, '2 月没有 31 日');
+  assert.equal(parseStartAt('2026-02-30', '10:00'), null, '2026 年 2 月只有 28 天');
+  assert.equal(parseStartAt('2026-02-29', '10:00'), null, '2026 不是闰年');
+  assert.ok(parseStartAt('2024-02-29', '10:00'), '2024 是闰年，2 月 29 日合法');
+  assert.equal(parseStartAt('2100-02-29', '10:00'), null, '整百年不闰');
+  assert.equal(parseStartAt('2026-04-31', '10:00'), null, '4 月没有 31 日');
+  assert.equal(parseStartAt('2026-00-10', '10:00'), null, '月份 0 越界');
+  assert.equal(parseStartAt('2026-13-10', '10:00'), null, '月份 13 越界');
+  assert.equal(parseStartAt('2026-12-00', '10:00'), null, '日 0 越界');
+  assert.equal(parseStartAt('2026-12-32', '10:00'), null, '日 32 越界');
+  assert.equal(parseStartAt('2026-12-21', '24:00'), null, '小时 24 越界');
+  assert.equal(parseStartAt('2026-12-21', '10:60'), null, '分钟 60 越界');
+});
+
+test('parseStartAt：格式不对或非字符串一律 null', () => {
+  assert.equal(parseStartAt('2026/12/21', '10:00'), null, '不接受斜杠分隔');
+  assert.equal(parseStartAt('2026-1-1', '10:00'), null, '月/日必须两位');
+  assert.equal(parseStartAt('26-12-21', '10:00'), null, '年必须四位');
+  assert.equal(parseStartAt('2026-12-21', '10:00:00'), null, '不接受秒');
+  assert.equal(parseStartAt('2026-12-21', '上午10:00'), null);
+  assert.equal(parseStartAt('2026-12-21T10:00', '10:00'), null);
+  assert.equal(parseStartAt('', ''), null);
+  assert.equal(parseStartAt(undefined, undefined), null);
+  assert.equal(parseStartAt(null, '10:00'), null);
+  assert.equal(parseStartAt('2026-12-21', null), null);
+  assert.equal(parseStartAt(20261221, 1000), null, '数字类型不接受');
+  assert.equal(parseStartAt(['2026-12-21'], '10:00'), null);
+  assert.equal(parseStartAt({ toString: () => '2026-12-21' }, '10:00'), null, '不走隐式 toString');
 });

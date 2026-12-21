@@ -156,7 +156,9 @@ async function registerUser(username) {
 
 before(async () => {
   dataDir = makeTempDataDir();
-  server = await startServer(dataDir);
+  // 功能用例共享这一个服务实例，全程要注册几十个账号，会撞上默认的 30 次/10 分钟限流。
+  // 限流本身由后面两个用例用独立实例（显式低阈值）验证，这里把阈值抬高避免互相干扰。
+  server = await startServer(dataDir, { RATE_LIMIT_MAX: '100000', RATE_LIMIT_PHONE_CODE_MAX: '100000' });
 });
 
 after(async () => {
@@ -994,6 +996,66 @@ test('跑腿违规去重：同卡同类只记一次，不传 targetUserId 默认
   assert.equal(gCredit.json.data.events.filter((event) => event.type === 'errand-delivery').length, 1);
 });
 
+test('跑腿未送达的目标必须是本卡参与者：无参与者 / 非参与者 → 400 INVALID_TARGET', async () => {
+  const h = await registerUser('tgt_host');
+  const g = await registerUser('tgt_guest');
+  const outsider = await registerUser('tgt_outsider');
+  const id = 'act_target';
+
+  const created = await api(server.baseUrl, 'POST', '/api/actions', {
+    token: h.token,
+    body: { action: makeAction({ id, category: '跑腿互助', delivery: { dropName: '快递点', reward: '8元' } }) },
+  });
+  assert.equal(created.status, 201);
+
+  // 卡上还没有任何参与者：既没有默认目标可取，也不能凭空扣分
+  const empty = await api(server.baseUrl, 'POST', '/api/me/credit', {
+    token: h.token,
+    body: { actionId: id, type: 'errand-delivery' },
+  });
+  assert.equal(empty.status, 400);
+  assert.equal(empty.json.error.code, 'INVALID_TARGET');
+
+  await api(server.baseUrl, 'POST', `/api/actions/${id}/join`, { token: g.token, body: {} });
+
+  // 指名一个没报名这张卡的用户：不能把 −15 记到无关人头上
+  const notParticipant = await api(server.baseUrl, 'POST', '/api/me/credit', {
+    token: h.token,
+    body: { actionId: id, type: 'errand-delivery', targetUserId: outsider.user.id },
+  });
+  assert.equal(notParticipant.status, 400);
+  assert.equal(notParticipant.json.error.code, 'INVALID_TARGET');
+
+  // 目标 id 根本不存在也是 400，不会因为找不到人而 500
+  const ghost = await api(server.baseUrl, 'POST', '/api/me/credit', {
+    token: h.token,
+    body: { actionId: id, type: 'errand-delivery', targetUserId: 'u_ghost' },
+  });
+  assert.equal(ghost.status, 400);
+  assert.equal(ghost.json.error.code, 'INVALID_TARGET');
+
+  // 被拒绝的几次都没有落库：参与者名下此时应当是干净的
+  const stillClean = await api(server.baseUrl, 'GET', '/api/me/credit', { token: g.token });
+  assert.equal(stillClean.json.data.score, 60);
+  assert.equal(stillClean.json.data.events.filter((event) => event.type === 'errand-delivery').length, 0);
+
+  // 指名真实参与者才记分，分数落在被标记者名下，标记人自己不受影响
+  const ok = await api(server.baseUrl, 'POST', '/api/me/credit', {
+    token: h.token,
+    body: { actionId: id, type: 'errand-delivery', targetUserId: g.user.id },
+  });
+  assert.equal(ok.status, 201);
+  assert.equal(ok.json.data.event.role, 'guest');
+  assert.equal(ok.json.data.score, 45);
+  assert.equal(ok.json.data.event.counterpartId, h.user.id);
+
+  const hCredit = await api(server.baseUrl, 'GET', '/api/me/credit', { token: h.token });
+  assert.equal(hCredit.json.data.score, 60, '发起人标记别人不该扣自己的分');
+
+  const outsiderCredit = await api(server.baseUrl, 'GET', '/api/me/credit', { token: outsider.token });
+  assert.equal(outsiderCredit.json.data.score, 60, '无关用户全程没被记分');
+});
+
 test('举报判定：普通用户记不了，只有 EXPORT_KEY 审计入口能写 −30 / −10', async () => {
   const reporter = await registerUser('rpt_user');
   const victim = await registerUser('rpt_target');
@@ -1205,6 +1267,60 @@ test('席位计算：申报基线不漂移，婉拒后 current 真正回落', as
   assert.equal(declined.status, 200);
   assert.equal(declined.json.data.action.participants.length, 1);
   assert.equal(declined.json.data.action.current, 2, '婉拒后席位释放，不被自己抬过的 3 锁住');
+});
+
+test('PATCH 显式改人数即重设申报基线；没动人数时基线保持不变', async () => {
+  const host = await registerUser('seat_patch_host');
+  const id = 'act_seat_patch';
+
+  const created = await api(server.baseUrl, 'POST', '/api/actions', {
+    token: host.token,
+    body: { action: makeAction({ id, current: 2, total: 4 }) },
+  });
+  assert.equal(created.status, 201);
+  assert.equal(created.json.data.action.declaredCurrent, 2);
+
+  // 发起人把「我和室友一起来」改成只自己来：基线要跟着降，否则席位永远放不出来
+  const lowered = await api(server.baseUrl, 'PATCH', `/api/actions/${id}`, {
+    token: host.token,
+    body: { patch: { current: 1 } },
+  });
+  assert.equal(lowered.status, 200);
+  assert.equal(lowered.json.data.action.declaredCurrent, 1);
+  assert.equal(lowered.json.data.action.current, 1);
+
+  const raised = await api(server.baseUrl, 'PATCH', `/api/actions/${id}`, {
+    token: host.token,
+    body: { patch: { current: 3 } },
+  });
+  assert.equal(raised.json.data.action.declaredCurrent, 3);
+  assert.equal(raised.json.data.action.current, 3, '无人报名时对外就按申报的 3 人显示');
+  assert.ok(raised.json.data.action.current <= raised.json.data.action.total, '不会超过 total');
+
+  // 只改标题不该顺手把基线重置掉
+  const titleOnly = await api(server.baseUrl, 'PATCH', `/api/actions/${id}`, {
+    token: host.token,
+    body: { patch: { title: '改个标题', description: '顺便改描述' } },
+  });
+  assert.equal(titleOnly.status, 200);
+  assert.equal(titleOnly.json.data.action.title, '改个标题');
+  assert.equal(titleOnly.json.data.action.declaredCurrent, 3, '没传 current 时基线不动');
+
+  // 非法人数被收敛到 1，不会写坏基线；改 total 也不影响 current 基线
+  const invalid = await api(server.baseUrl, 'PATCH', `/api/actions/${id}`, {
+    token: host.token,
+    body: { patch: { current: 'abc' } },
+  });
+  assert.equal(invalid.status, 200);
+  assert.equal(invalid.json.data.action.declaredCurrent, 1);
+  assert.equal(invalid.json.data.action.current, 1);
+
+  const totalOnly = await api(server.baseUrl, 'PATCH', `/api/actions/${id}`, {
+    token: host.token,
+    body: { patch: { total: 6 } },
+  });
+  assert.equal(totalOnly.json.data.action.total, 6);
+  assert.equal(totalOnly.json.data.action.declaredCurrent, 1, '扩容量不等于改申报人数');
 });
 
 test('审计撤销：申诉成立后撤销扣分，计分排除且留档；校验 key 与 404', async () => {
