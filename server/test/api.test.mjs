@@ -1897,3 +1897,62 @@ test('AI 推荐理由与发布补全：只解释不排序、字段白名单、�
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('防刷上限走真实回执链路：同搭档第 3 次不计完成分，当日 +9 用满后不再加分', async () => {
+  const host = await registerUser('cap_host');
+  const guest = await registerUser('cap_guest');
+
+  // 开始时间放在未来，参与者回执必然落在「开始后 2 小时内」→ 每次都符合按时条件
+  const start = new Date(Date.now() + 3 * 60 * 60 * 1000);
+  const pad = (n) => String(n).padStart(2, '0');
+  const date = `${start.getFullYear()}-${pad(start.getMonth() + 1)}-${pad(start.getDate())}`;
+  const time = `${pad(start.getHours())}:${pad(start.getMinutes())}`;
+
+  async function completeOnce(index) {
+    const id = `act_cap_${index}`;
+    const created = await api(server.baseUrl, 'POST', '/api/actions', {
+      token: host.token,
+      body: { action: makeAction({ id, date, time, total: 2 }) },
+    });
+    assert.equal(created.status, 201);
+    const joined = await api(server.baseUrl, 'POST', `/api/actions/${id}/join`, { token: guest.token, body: {} });
+    assert.equal(joined.status, 200);
+    await api(server.baseUrl, 'POST', `/api/actions/${id}/receipts`, {
+      token: guest.token,
+      body: { receipt: { outcome: 'done', attendees: 2 } },
+    });
+    return api(server.baseUrl, 'POST', `/api/actions/${id}/receipts`, {
+      token: host.token,
+      body: { receipt: { outcome: 'done', attendees: 2 } },
+    });
+  }
+
+  const first = await completeOnce(1);
+  assert.deepEqual(first.json.data.creditEvents.map((event) => event.type), ['complete', 'on-time']);
+  assert.equal((await api(server.baseUrl, 'GET', '/api/me/credit', { token: host.token })).json.data.score, 64);
+
+  const second = await completeOnce(2);
+  assert.deepEqual(second.json.data.creditEvents.map((event) => event.type), ['complete', 'on-time']);
+  // 60 + (3+1) + (3+1) = 68，当日已用 8 分
+  assert.equal((await api(server.baseUrl, 'GET', '/api/me/credit', { token: host.token })).json.data.score, 68);
+
+  // 第 3 次：同一搭档 7 天内已计满 2 次完成分 → 只剩按时 +1（当日额度 8+1=9 正好用满）
+  const third = await completeOnce(3);
+  assert.deepEqual(third.json.data.creditEvents.map((event) => event.type), ['on-time']);
+  assert.equal((await api(server.baseUrl, 'GET', '/api/me/credit', { token: host.token })).json.data.score, 69);
+
+  // 第 4 次：完成分受搭档上限、按时分受每日上限，两条都记不上
+  const fourth = await completeOnce(4);
+  assert.deepEqual(fourth.json.data.creditEvents, []);
+  assert.equal((await api(server.baseUrl, 'GET', '/api/me/credit', { token: host.token })).json.data.score, 69);
+
+  const hostCredit = await api(server.baseUrl, 'GET', '/api/me/credit', { token: host.token });
+  const guestCredit = await api(server.baseUrl, 'GET', '/api/me/credit', { token: guest.token });
+  const pairCompletes = hostCredit.json.data.events.filter(
+    (event) => event.type === 'complete' && event.counterpartId === guest.user.id,
+  ).length;
+  assert.equal(pairCompletes, 2, '同一搭档 7 天内最多 2 次完成加分');
+  assert.equal(guestCredit.json.data.score, 69, '参与者受同一套上限约束');
+  const positives = hostCredit.json.data.events.filter((event) => event.delta > 0);
+  assert.equal(positives.reduce((sum, event) => sum + event.delta, 0), 9, '当日正向加分合计不超过 +9');
+});

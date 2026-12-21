@@ -12,6 +12,7 @@ import {
   rewardAmount,
   canGrantPositive,
 } from '../handlers/credit.js';
+import { receiptCreditTypes } from '../credit-rules.js';
 
 const NOW = new Date('2026-12-21T12:00:00Z');
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -19,13 +20,14 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 function ev(overrides = {}) {
   return {
     id: overrides.id ?? `c-${Math.random()}`,
-    actionId: 'a1',
+    actionId: overrides.actionId ?? 'a1',
     type: overrides.type ?? 'complete',
     delta: overrides.delta ?? CREDIT_DELTA[overrides.type ?? 'complete'],
     createdAt: overrides.createdAt ?? NOW.toISOString(),
     at: overrides.createdAt ?? NOW.toISOString(),
     role: overrides.role ?? 'guest',
     ...(overrides.counterpartId ? { counterpartId: overrides.counterpartId } : {}),
+    ...(overrides.receiptId ? { receiptId: overrides.receiptId } : {}),
     ...(overrides.reversedAt ? { reversedAt: overrides.reversedAt } : {}),
   };
 }
@@ -89,4 +91,88 @@ test('每日正向加分上限 +9：超出当日上限拒绝，撤销事件不�
   // 撤销事件不计入当日已用额度
   const reversed = ev({ id: 'rev', createdAt: today, reversedAt: today });
   assert.equal(canGrantPositive([reversed], 'complete', 'x', NOW), true);
+});
+
+/* ===== 共享判定链 receiptCreditTypes：前端与线上服务端调用的是同一个函数 ===== */
+
+// 用不带时区后缀的本地时间，避免「按时 = 开始后 2 小时内」的判定随机器时区漂移
+const R_NOW = new Date('2026-12-21T12:00:00');
+const R_ACTION = { id: 'a1', date: '2026-12-21', time: '10:00' };
+
+function rc(role, overrides = {}) {
+  return {
+    id: `rc-${role}`,
+    outcome: 'done',
+    attendees: 2,
+    note: '',
+    checklist: [],
+    createdAt: '2026-12-21T10:30:00',
+    role,
+    source: role === 'host' ? 'manual' : 'meet',
+    userId: `user-${role}`,
+    ...overrides,
+  };
+}
+
+test('双方回执判定：单方/未成行/系统角色不记分，双方 done 记完成与按时', () => {
+  assert.deepEqual(receiptCreditTypes(R_ACTION, [rc('host')], 'host', [], R_NOW), []);
+  assert.deepEqual(receiptCreditTypes(R_ACTION, [rc('host'), rc('guest', { outcome: 'missed' })], 'guest', [], R_NOW), []);
+  assert.deepEqual(receiptCreditTypes(R_ACTION, [rc('host'), rc('guest')], 'system', [], R_NOW), []);
+  assert.deepEqual(receiptCreditTypes(R_ACTION, [rc('host'), rc('guest')], 'guest', [], R_NOW), ['complete', 'on-time']);
+  // 迟到超过 2 小时：只记完成，不记按时
+  const late = [rc('host'), rc('guest', { createdAt: '2026-12-21T13:00:00' })];
+  assert.deepEqual(receiptCreditTypes(R_ACTION, late, 'guest', [], R_NOW), ['complete']);
+});
+
+test('同一回执不重复记分；搭档 7 天内计满 2 次后不再记完成分', () => {
+  const receipts = [rc('host'), rc('guest')];
+  const dup = [ev({ id: 'd1', actionId: 'a1', receiptId: 'rc-guest', counterpartId: 'user-host', createdAt: '2026-12-21T11:00:00' })];
+  assert.deepEqual(receiptCreditTypes(R_ACTION, receipts, 'guest', dup, R_NOW), []);
+
+  const paired = [
+    ev({ id: 'p1', actionId: 'old-1', receiptId: 'r1', counterpartId: 'user-host', createdAt: '2026-12-19T12:00:00' }),
+    ev({ id: 'p2', actionId: 'old-2', receiptId: 'r2', counterpartId: 'user-host', createdAt: '2026-12-18T12:00:00' }),
+  ];
+  assert.deepEqual(receiptCreditTypes(R_ACTION, receipts, 'guest', paired, R_NOW), ['on-time']);
+
+  // 同一批记录超出 7 天窗口后不再限制完成分
+  const aged = paired.map((item) => ({ ...item, createdAt: item.createdAt.replace('2026-12-1', '2026-12-0') }));
+  assert.ok(receiptCreditTypes(R_ACTION, receipts, 'guest', aged, R_NOW).includes('complete'));
+});
+
+test('每日 +9 上限：额度只剩 1 分时完成分被拒、按时分放行，且不会凭空多算连续守约', () => {
+  const today = '2026-12-21T09:00:00';
+  const used = [
+    ev({ id: 'u1', actionId: 'old-1', receiptId: 'r1', counterpartId: 'user-a', createdAt: today }),
+    ev({ id: 'u2', actionId: 'old-1', type: 'on-time', delta: 1, receiptId: 'r1', counterpartId: 'user-a', createdAt: today }),
+    ev({ id: 'u3', actionId: 'old-2', receiptId: 'r2', counterpartId: 'user-b', createdAt: today }),
+    ev({ id: 'u4', actionId: 'old-2', type: 'on-time', delta: 1, receiptId: 'r2', counterpartId: 'user-b', createdAt: today }),
+    // 历史里已有 2 次完成：若完成分被拒，连续数仍是 2，不该触发 +2 修复奖励
+    ev({ id: 'u5', actionId: 'old-3', receiptId: 'r3', counterpartId: 'user-c', createdAt: '2026-12-19T09:00:00' }),
+    ev({ id: 'u6', actionId: 'old-4', receiptId: 'r4', counterpartId: 'user-d', createdAt: '2026-12-18T09:00:00' }),
+    ev({ id: 'u7', actionId: 'old-5', receiptId: 'r5', counterpartId: 'user-e', createdAt: '2026-12-17T09:00:00' }),
+  ];
+  // 当日已用 3+1+3+1 = 8 分
+  assert.deepEqual(receiptCreditTypes(R_ACTION, [rc('host'), rc('guest')], 'guest', used, R_NOW), ['on-time']);
+});
+
+test('连续 3 次无违约给修复奖励，违约会中断计数，撤销事件不占额度也不计搭档次数', () => {
+  const two = [
+    ev({ id: 's1', actionId: 'old-1', receiptId: 'r1', counterpartId: 'user-x', createdAt: '2026-12-19T09:00:00' }),
+    ev({ id: 's2', actionId: 'old-2', receiptId: 'r2', counterpartId: 'user-y', createdAt: '2026-12-18T09:00:00' }),
+  ];
+  assert.deepEqual(receiptCreditTypes(R_ACTION, [rc('host'), rc('guest')], 'guest', two, R_NOW), ['complete', 'on-time', 'streak-repair']);
+
+  const broken = [
+    ...two,
+    ev({ id: 'n1', actionId: 'old-3', type: 'no-show', delta: -20, createdAt: '2026-12-20T09:00:00' }),
+  ];
+  assert.ok(!receiptCreditTypes(R_ACTION, [rc('host'), rc('guest')], 'guest', broken, R_NOW).includes('streak-repair'));
+
+  const today = '2026-12-21T09:00:00';
+  const reversedPair = [
+    ev({ id: 'v1', actionId: 'old-1', receiptId: 'x1', counterpartId: 'user-host', createdAt: today, reversedAt: today }),
+    ev({ id: 'v2', actionId: 'old-2', receiptId: 'x2', counterpartId: 'user-host', createdAt: today, reversedAt: today }),
+  ];
+  assert.ok(receiptCreditTypes(R_ACTION, [rc('host'), rc('guest')], 'guest', reversedPair, R_NOW).includes('complete'));
 });
