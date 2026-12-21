@@ -1,6 +1,7 @@
-import { CREDIT_RULES } from './logic';
+import { CREDIT_RULES, confirmedReceiptPair, receiptCreditTypes } from './logic';
 import type { ReminderRecord, ReminderItem } from './logic';
-import type { CreditEvent, CreditEventType, MessageKind, SchedulePatch, ThreadMessage } from './types';
+import type { ActionItem, Receipt } from '../../lib/types';
+import type { CreditEvent, CreditEventType, CreditRole, MessageKind, SchedulePatch, ThreadMessage } from './types';
 
 export const FULFILLMENT_STORAGE_KEY = 'tonglu-fulfillment-v1';
 
@@ -31,10 +32,28 @@ function isMessage(value: unknown): value is ThreadMessage {
   return typeof value.id === 'string' && typeof value.actionId === 'string' && typeof value.text === 'string' && typeof value.at === 'string' && (value.kind === 'system' || value.kind === 'me');
 }
 
-function isCreditEvent(value: unknown): value is CreditEvent {
-  if (!isRecord(value)) return false;
-  const types: CreditEventType[] = ['complete', 'no-show', 'late-cancel', 'on-time'];
-  return typeof value.id === 'string' && typeof value.actionId === 'string' && typeof value.delta === 'number' && typeof value.at === 'string' && types.includes(value.type as CreditEventType);
+function normalizeCreditEvent(value: unknown): CreditEvent | null {
+  if (!isRecord(value)) return null;
+  const types: CreditEventType[] = [
+    'complete', 'no-show', 'late-cancel', 'on-time', 'streak-repair',
+    'errand-delivery', 'errand-payment', 'host-cancel', 'report-verified', 'false-report',
+  ];
+  const at = typeof value.at === 'string' ? value.at : typeof value.createdAt === 'string' ? value.createdAt : '';
+  if (typeof value.id !== 'string' || typeof value.actionId !== 'string' || typeof value.delta !== 'number' || !at || !types.includes(value.type as CreditEventType)) return null;
+  const role: CreditRole = value.role === 'host' || value.role === 'guest' ? value.role : 'system';
+  return {
+    id: value.id,
+    actionId: value.actionId,
+    type: value.type as CreditEventType,
+    delta: value.delta,
+    at,
+    createdAt: typeof value.createdAt === 'string' && value.createdAt ? value.createdAt : at,
+    role,
+    counterpartId: typeof value.counterpartId === 'string' ? value.counterpartId : undefined,
+    receiptId: typeof value.receiptId === 'string' ? value.receiptId : undefined,
+    reversedAt: typeof value.reversedAt === 'string' ? value.reversedAt : undefined,
+    reversalReason: typeof value.reversalReason === 'string' ? value.reversalReason : undefined,
+  };
 }
 
 function isSchedulePatch(value: unknown): value is SchedulePatch {
@@ -63,7 +82,7 @@ function normalize(raw: unknown): FulfillmentState {
       if (messages.length) next.threads[actionId] = messages;
     }
   }
-  if (Array.isArray(raw.events)) next.events = raw.events.filter(isCreditEvent);
+  if (Array.isArray(raw.events)) next.events = raw.events.map(normalizeCreditEvent).filter((event): event is CreditEvent => event !== null);
   if (isRecord(raw.schedules)) {
     for (const [actionId, patch] of Object.entries(raw.schedules)) {
       if (isSchedulePatch(patch)) next.schedules[actionId] = patch;
@@ -139,18 +158,64 @@ export function appendMessage(actionId: string, kind: MessageKind, text: string)
   });
 }
 
-export function appendCredit(actionId: string, type: CreditEventType): FulfillmentState {
+export function appendCredit(
+  actionId: string,
+  type: CreditEventType,
+  options: { role?: CreditRole; createdAt?: string; counterpartId?: string; receiptId?: string } = {},
+): FulfillmentState {
   const state = read();
   if (!actionId) return state;
 
+  const createdAt = options.createdAt ?? new Date().toISOString();
   const event: CreditEvent = {
     id: makeId('credit'),
     actionId,
     type,
     delta: CREDIT_RULES[type],
-    at: new Date().toISOString(),
+    at: createdAt,
+    createdAt,
+    role: options.role ?? 'system',
+    counterpartId: options.counterpartId,
+    receiptId: options.receiptId,
   };
   return saveFulfillment({ ...state, events: [...state.events, event] });
+}
+
+/** 双方回执都确认完成后才加分；同一参与者的同一回执只记一次。 */
+export function appendReceiptCredits(
+  action: Pick<ActionItem, 'id' | 'date' | 'time'>,
+  receipts: Receipt[],
+  role: CreditRole,
+): FulfillmentState {
+  let state = read();
+  const pair = confirmedReceiptPair(receipts);
+  const types = receiptCreditTypes(action, receipts, role, state.events);
+  if (!pair || !types.length) return state;
+  const counterpartId = role === 'host' ? pair.guest.userId : pair.host.userId;
+  const createdAt = new Date().toISOString();
+  const events = types.map((type) => ({
+    id: makeId('credit'),
+    actionId: action.id,
+    type,
+    delta: CREDIT_RULES[type],
+    at: createdAt,
+    createdAt,
+    role,
+    counterpartId,
+    receiptId: pair.guest.id,
+  }));
+  state = saveFulfillment({ ...state, events: [...state.events, ...events] });
+  return state;
+}
+
+/** 云端事件按 id 合并，本机旧事件继续保留；计分窗口由 computeCredit 统一处理。 */
+export function mergeCreditEvents(incoming: unknown[]): FulfillmentState {
+  const state = read();
+  const normalized = incoming.map(normalizeCreditEvent).filter((event): event is CreditEvent => event !== null);
+  const ids = new Set(state.events.map((event) => event.id));
+  const additions = normalized.filter((event) => !ids.has(event.id));
+  if (!additions.length) return state;
+  return saveFulfillment({ ...state, events: [...state.events, ...additions] });
 }
 
 export function setSchedule(actionId: string, patch: SchedulePatch): FulfillmentState {

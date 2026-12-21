@@ -2,6 +2,7 @@
 import * as store from '../store.js';
 import { ApiError, truncate } from '../http.js';
 import { newId, nowIso } from '../ids.js';
+import { grantReceiptCredits, creditRecord, creditTierOf, rewardAmount } from './credit.js';
 
 function isPlainObject(value) {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -63,6 +64,24 @@ function normalizeDelivery(value) {
   return { dropName, reward, ...(drop ? { drop } : {}) };
 }
 
+function createServerReceipt(value, total, role, userId) {
+  const input = isPlainObject(value) ? value : {};
+  const outcome = input.outcome === 'partial' || input.outcome === 'missed' ? input.outcome : 'done';
+  return {
+    id: newId('rc'),
+    outcome,
+    attendees: int(input.attendees, 1, 1, total),
+    note: truncate(str(input.note).trim(), 40),
+    checklist: Array.isArray(input.checklist)
+      ? [...new Set(input.checklist.filter((item) => Number.isInteger(item) && item >= 0))]
+      : [],
+    createdAt: nowIso(),
+    role,
+    source: role === 'host' ? 'manual' : 'meet',
+    userId,
+  };
+}
+
 const FIELD_NORMALIZERS = {
   title: (v) => truncate(str(v), 120),
   description: (v) => truncate(str(v), 2000),
@@ -122,9 +141,14 @@ function syncCurrent(action) {
 
 function present(action) {
   syncCurrent(action);
+  const receipts = Array.isArray(action.receipts) ? action.receipts : [];
+  const host = receipts.find((item) => item.role === 'host');
+  const guest = receipts.find((item) => item.role === 'guest');
   return {
     ...action,
     participants: Array.isArray(action.participants) ? action.participants : [],
+    receipts,
+    receipt: action.receipt ?? (host && guest ? host : undefined),
   };
 }
 
@@ -160,6 +184,19 @@ export function createAction(ctx) {
   const timestamp = nowIso();
   const fields = normalizeFields(input, 'all');
   fields.title = title;
+
+  // 分级权益：冻结/受限档位不能发布；新手期发兼职卡需先完成 1 次同路。
+  if (!existing) {
+    const publisher = creditRecord(ctx.user.id);
+    const publisherTier = creditTierOf(publisher.score);
+    if (publisherTier === 'frozen' || publisherTier === 'limited') {
+      throw new ApiError(403, 'CREDIT_LIMITED', '当前信用档位暂不能发布行动卡');
+    }
+    if (fields.category === '兼职协作' && publisherTier === 'new') {
+      const completed = publisher.events.some((event) => event.type === 'complete' && !event.reversedAt);
+      if (!completed) throw new ApiError(403, 'NEED_COMPLETION', '新手期发布兼职卡需先完成 1 次同路');
+    }
+  }
 
   // 同 id 幂等：重复 POST 视为更新。但不允许改别人的卡。
   if (existing) {
@@ -247,12 +284,76 @@ function ensureThread(actionId) {
   return db.threads[actionId];
 }
 
+export function submitReceipt(ctx) {
+  const action = locate(ctx.params.id);
+  if (!action) throw new ApiError(404, 'NOT_FOUND', '行动不存在');
+  const isHost = action.ownerId === ctx.user.id;
+  const isGuest = Array.isArray(action.participants) && action.participants.some((item) => item.userId === ctx.user.id);
+  if (!isHost && !isGuest) throw new ApiError(403, 'NOT_PARTICIPANT', '只有发布者和已申请的参与者可以提交回执');
+
+  const role = isHost ? 'host' : 'guest';
+  if (!Array.isArray(action.receipts)) action.receipts = [];
+  const existing = action.receipts.find((item) => item.userId === ctx.user.id);
+  if (existing) {
+    return { data: { action: present(action), receipt: existing, creditEvents: [] } };
+  }
+
+  const receipt = createServerReceipt(ctx.body.receipt, action.total, role, ctx.user.id);
+  action.receipts.push(receipt);
+  const creditEvents = role === 'guest' ? grantReceiptCredits(action, receipt) : [];
+  const host = action.receipts.find((item) => item.role === 'host');
+  const guest = action.receipts.find((item) => item.role === 'guest');
+  if (host && guest) {
+    action.receipt = host;
+    action.completed = host.outcome !== 'missed' && guest.outcome !== 'missed';
+    action.completedAt = receipt.createdAt.slice(0, 10);
+    action.report = host.note || guest.note || '';
+    if (role === 'host') {
+      // 发起人后提交时，以第一位已确认参与者生成分数；重复提交由 receiptId 去重。
+      creditEvents.push(...grantReceiptCredits(action, guest));
+    }
+  }
+  action.updatedAt = nowIso();
+  store.save();
+  const ownIds = new Set(creditEvents.filter((event) => event.role === role && event.counterpartId).map((event) => event.id));
+  return {
+    status: 201,
+    data: {
+      action: present(action),
+      receipt,
+      creditEvents: creditEvents.filter((event) => ownIds.has(event.id)),
+    },
+  };
+}
+
 export function joinAction(ctx) {
   const action = locate(ctx.params.id);
   if (!action) throw new ApiError(404, 'NOT_FOUND', '行动不存在');
 
   if (action.ownerId === ctx.user.id) {
     throw new ApiError(409, 'ALREADY_HOST', '你是该行动的发布者，无需申请加入');
+  }
+
+  // 分级权益拦截：冻结仅可浏览；受限需发布者人工确认；新手/良好按跑腿报酬上限校验。
+  const applicant = creditRecord(ctx.user.id);
+  const tier = creditTierOf(applicant.score);
+  let needsConfirm = false;
+  if (tier === 'frozen') {
+    throw new ApiError(403, 'CREDIT_FROZEN', '信用分低于 40，账号已冻结，仅可浏览与申诉');
+  }
+  if (Number.isFinite(action.minCredit) && applicant.score < action.minCredit) {
+    throw new ApiError(403, 'MIN_CREDIT', `发起人要求信用 ≥ ${action.minCredit}，当前 ${applicant.score} 分`);
+  }
+  if (action.category === '跑腿互助') {
+    const amount = rewardAmount(action.delivery?.reward);
+    const cap = tier === 'good' ? 20 : tier === 'new' ? 10 : null;
+    if (cap !== null && Number.isFinite(amount) && amount > cap) {
+      throw new ApiError(403, 'CREDIT_TIER_LIMIT', `当前信用档位只能接 ≤ ${cap} 元的跑腿卡`);
+    }
+  }
+  if (tier === 'limited') {
+    // 受限档位：允许报名但标记 needsConfirm，需发布者人工确认后再成行。
+    needsConfirm = true;
   }
 
   if (!Array.isArray(action.participants)) action.participants = [];
@@ -269,6 +370,7 @@ export function joinAction(ctx) {
     userId: ctx.user.id,
     username: ctx.user.username,
     at,
+    ...(needsConfirm ? { needsConfirm: true } : {}),
     ...(note ? { note } : {}),
   });
   action.updatedAt = at;
@@ -280,7 +382,7 @@ export function joinAction(ctx) {
     kind: 'system',
     authorId: ctx.user.id,
     authorName: ctx.user.username,
-    text: `${ctx.user.username} 申请加入`,
+    text: needsConfirm ? `${ctx.user.username} 申请加入（信用受限，待发布者确认）` : `${ctx.user.username} 申请加入`,
     at,
   };
   thread.push(message);

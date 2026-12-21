@@ -20,14 +20,34 @@ export type ThreadMessage = {
   at: string;
 };
 
-export type CreditEventType = 'complete' | 'no-show' | 'late-cancel' | 'on-time';
+export type CreditRole = 'host' | 'guest' | 'system';
+export type CreditEventType =
+  | 'complete'
+  | 'no-show'
+  | 'late-cancel'
+  | 'on-time'
+  | 'streak-repair'
+  | 'errand-delivery'
+  | 'errand-payment'
+  | 'host-cancel'
+  | 'report-verified'
+  | 'false-report';
 
 export type CreditEvent = {
   id: string;
   actionId: string;
   type: CreditEventType;
   delta: number;
+  /** 旧字段：保留用于兼容已保存的事件，新事件与 createdAt 相同。 */
   at: string;
+  createdAt: string;
+  role: CreditRole;
+  /** 同一对搭档的另一次计分去重与频次限制使用。 */
+  counterpartId?: string;
+  receiptId?: string;
+  /** 申诉成立后撤销扣分的时间；计分自动排除，留档不删除。 */
+  reversedAt?: string;
+  reversalReason?: string;
 };
 
 export type SchedulePatch = {

@@ -82,8 +82,8 @@ import { loadActions, saveActions } from './lib/storage';
 import { DiscoverySection } from './modules/discovery';
 import { tongluIndex } from './modules/discovery/tongluIndex';
 import { FulfillmentActions, InboxPage } from './modules/fulfillment';
-import { loadFulfillment } from './modules/fulfillment/store';
-import { computeCredit, creditTier } from './modules/fulfillment/logic';
+import { appendReceiptCredits, loadFulfillment, mergeCreditEvents } from './modules/fulfillment/store';
+import { computeCredit, creditTier, creditTierKey, rewardAmount } from './modules/fulfillment/logic';
 import { REPORT_REASON_LABELS, TrustCenterPage, addReport, describeScan, filterBlocked, scanText } from './modules/trust';
 import type { ReportReason } from './modules/trust';
 import { SyncPanel } from './modules/sync';
@@ -107,7 +107,7 @@ import {
 import type { EventSession } from './modules/eventlog';
 import { AssistantPanel } from './modules/assistant/AssistantPanel';
 import { parseIntent } from './modules/assistant/parseIntent';
-import { enrichActionWithAI, getRecommendReasons, parseActionWithAI, sendReport } from './lib/remote/api';
+import { enrichActionWithAI, getRecommendReasons, parseActionWithAI, sendReport, submitActionReceipt } from './lib/remote/api';
 import { getRemoteBase } from './lib/remote/config';
 import { getSession } from './lib/remote/token';
 import { syncNow } from './lib/remote/sync';
@@ -595,7 +595,7 @@ function ActionCard({ action, onOpen, reason }: { action: ActionItem; onOpen: (i
           {myCredit !== null && (
             <span
               className={`credit-badge tone-${creditTier(myCredit).tone}`}
-              title={`我的信用分 ${myCredit}：完成 +2 · 按时 +1 · 爽约 −20 · 临时取消 −10，满分 100`}
+              title={`我的信用分 ${myCredit}：双方确认完成 +3 · 按时 +1 · 连续 3 次无违约 +2，满分 100`}
             >{creditTier(myCredit).label}</span>
           )}
         </div>
@@ -1086,7 +1086,7 @@ function PublishPage({ initialInput, onCancel, onPublish }: { initialInput: Publ
               </div>
             )}
             <label className="field"><span>{isJob ? '具体报到位置' : isErrand ? '取货碰头位置' : '具体碰头位置'} <b>必填</b></span><input value={draft.meetingPoint} onChange={(event) => update('meetingPoint', event.target.value)} placeholder={isJob ? '例如：书店入口服务台，先与值班人员核对排班' : isErrand ? '例如：驿站门口碰面，出示取件码截图' : '例如：一楼大厅绿色导视旁，不靠私信临时猜位置'} /></label>
-            <label className="field"><span>参与信用门槛 <small>选填</small></span><div className="input-with-icon"><ShieldCheck size={18} /><select value={draft.minCredit ?? ''} onChange={(event) => update('minCredit', event.target.value === '' ? undefined : Number(event.target.value))} aria-label="设置申请者最低信用分"><option value="">不限（默认，新用户满分 100）</option><option value="70">仅限信用 ≥ 70（需要留意以上）</option><option value="90">仅限信用 ≥ 90（信用良好）</option></select></div><small>降低临时放鸽子的风险；信用分由完成与按时记录累计，爽约 −20、临时取消 −10。</small></label>
+            <label className="field"><span>参与信用门槛 <small>选填</small></span><div className="input-with-icon"><ShieldCheck size={18} /><select value={draft.minCredit ?? ''} onChange={(event) => update('minCredit', event.target.value === '' ? undefined : Number(event.target.value))} aria-label="设置申请者最低信用分"><option value="">不限（默认，新用户初始 60 分）</option><option value="70">仅限信用 ≥ 70（信用良好）</option><option value="90">仅限信用 ≥ 90（信用优秀）</option></select></div><small>降低临时放鸽子的风险；双方确认完成 +3、按时 +1，爽约 −20、临时取消 −10。</small></label>
             <div className="safety-inline"><ShieldCheck size={22} /><div><strong>优先选择校园公共区域</strong><p>不公开宿舍门牌、精确实时位置等敏感信息。任何人都可以中途退出，不需要解释。</p></div></div>
           </div>
 
@@ -1692,14 +1692,29 @@ function DetailPage({
   const [meetOpen, setMeetOpen] = useState(false);
   const [reportDraft, setReportDraft] = useState(action.receipt?.note ?? '');
   const remaining = action.total - action.current;
-  /** 申请前校验发起人设置的信用门槛；信用分来自本机履约记录，新用户默认 100。 */
+  /** 申请前校验信用档位与发起人门槛；信用分来自本机履约记录，新用户默认 60。 */
   function requestJoin() {
-    if (action.minCredit) {
-      const my = computeCredit(loadFulfillment().events);
-      if (my < action.minCredit) {
-        onToast(`发起人要求信用 ≥ ${action.minCredit}，当前 ${my} 分。先完成几次「按时到达」积累信用，再回来申请吧。`);
+    const my = computeCredit(loadFulfillment().events);
+    const tier = creditTierKey(my);
+    if (tier === 'frozen') {
+      onToast('信用分低于 40，账号已冻结，仅可浏览与申诉。');
+      return;
+    }
+    if (action.minCredit && my < action.minCredit) {
+      onToast(`发起人要求信用 ≥ ${action.minCredit}，当前 ${my} 分。先完成几次「按时到达」积累信用，再回来申请吧。`);
+      return;
+    }
+    if (action.category === '跑腿互助') {
+      const amount = rewardAmount(action.delivery?.reward);
+      const cap = tier === 'good' ? 20 : tier === 'new' ? 10 : null;
+      if (cap !== null && Number.isFinite(amount) && amount > cap) {
+        onToast(`当前信用档位只能接 ≤ ${cap} 元的跑腿卡，这张报酬 ${amount} 元，暂时无法申请。`);
         return;
       }
+    }
+    if (tier === 'limited') {
+      onToast('当前信用档位接单需发布者人工确认，请先在线程留言联系发起人。');
+      return;
     }
     onJoin();
   }
@@ -1707,7 +1722,8 @@ function DetailPage({
   const isErrand = action.category === '跑腿互助';
   const receipt = action.receipt;
   const isHost = action.joinStatus === 'host';
-  const canSubmitReceipt = !receipt && (isHost || action.joinStatus === 'requested');
+  const ownReceiptSubmitted = action.receipts?.some((item) => item.role === (isHost ? 'host' : 'guest')) ?? false;
+  const canSubmitReceipt = !receipt && !ownReceiptSubmitted && (isHost || action.joinStatus === 'requested');
   const joinText = action.completed ? '本次同路已完成' : isHost ? '这是我发起的行动' : action.joinStatus === 'requested' ? '已申请，可在消息线程商量' : remaining === 0 ? '这次已经约满' : isJob ? '申请这次兼职' : isErrand ? '申请帮这次忙' : '申请一起同路';
   const cta = receipt
     ? { text: '查看这次的战报', meta: `${receipt.attendees}/${action.total} 人到场`, dark: true, disabled: false, run: () => { document.getElementById('together-report')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }
@@ -1823,6 +1839,7 @@ function DetailPage({
             </div>
           )}
           {receipt && <div className="meet-done"><CheckCircle2 size={19} /><div><strong>{statusLabel(action)}</strong><span>{receiptDate(receipt.createdAt)} · {receipt.attendees}/{action.total} 人到场 · 战报已生成</span></div></div>}
+          {ownReceiptSubmitted && !receipt && <p className="local-hint"><Info size={14} />你的回执已保存，等待另一方确认；单方回执不加信用分。</p>}
           {action.joinStatus === 'requested' && !receipt && <button type="button" className="cancel-link" onClick={onCancelJoin}>临时有事，取消这次申请</button>}
           {action.joinStatus === 'requested' && !receipt && <p className="local-hint"><Info size={14} />申请后可在上方的消息线程里和发起人商量；暗号只用于线下确认碰头。</p>}
                     <details className="panel-fold">
@@ -2177,6 +2194,21 @@ export default function App() {
   }
 
   function publishAction(action: ActionItem) {
+    // 发布前本地预检，与服务端分级拦截一致；服务端仍会二次校验。
+    const myEvents = loadFulfillment().events;
+    const my = computeCredit(myEvents);
+    const tier = creditTierKey(my);
+    if (tier === 'frozen' || tier === 'limited') {
+      setToast('当前信用档位暂不能发布行动卡，先完成几次同路积累信用。');
+      return;
+    }
+    if (action.category === '兼职协作' && tier === 'new') {
+      const completed = myEvents.some((event) => event.type === 'complete' && !event.reversedAt);
+      if (!completed) {
+        setToast('新手期发布兼职卡需先完成 1 次同路，先去广场接一张卡吧。');
+        return;
+      }
+    }
     setActions((current) => [action, ...current]);
     goDetail(action.id);
     // 登录了云端就发布即同步：不让用户误以为“还要手动点一次立即同步别人才能看到”
@@ -2259,15 +2291,57 @@ export default function App() {
     setToast('未登录云端：申请意向仅保存在本机，登录并同步后才能真实发送');
   }
 
-  function completeMeet(receipt: Receipt) {
-    setActions((current) => current.map((action) => action.id === selectedAction.id ? {
-      ...action,
-      receipt,
-      completed: receipt.outcome !== 'missed',
-      completedAt: receipt.createdAt.slice(0, 10),
-      report: receipt.note,
-    } : action));
-    setToast(receipt.outcome === 'missed' ? '回执已保存，这次记为没成行' : '回执已保存，战报已生成');
+  async function completeMeet(receipt: Receipt) {
+    const actionId = selectedAction.id;
+    const original = selectedAction;
+    const session = getSession();
+
+    function saveLocalPair() {
+      const receipts = [...(original.receipts ?? []).filter((item) => item.role !== receipt.role), receipt];
+      const host = receipts.find((item) => item.role === 'host');
+      const guest = receipts.find((item) => item.role === 'guest');
+      const confirmed = Boolean(host && guest);
+      appendReceiptCredits(original, receipts, receipt.role);
+      setActions((current) => current.map((action) => action.id === actionId ? {
+        ...action,
+        receipts,
+        receipt: confirmed ? host : undefined,
+        completed: confirmed ? host?.outcome !== 'missed' && guest?.outcome !== 'missed' : false,
+        completedAt: confirmed ? receipt.createdAt.slice(0, 10) : undefined,
+        report: confirmed ? host?.note || guest?.note || '' : '',
+      } : action));
+      return confirmed;
+    }
+
+    if (session && getRemoteBase()) {
+      try {
+        const result = await submitActionReceipt(session.token, actionId, receipt);
+        mergeCreditEvents(result.creditEvents);
+        const receipts = result.action.receipts ?? original.receipts ?? [];
+        const host = receipts.find((item) => item.role === 'host');
+        const guest = receipts.find((item) => item.role === 'guest');
+        const confirmed = Boolean(result.action.receipt || (host && guest));
+        setActions((current) => current.map((action) => action.id === actionId ? {
+          ...action,
+          ...result.action,
+          joinStatus: action.joinStatus,
+          userCreated: action.userCreated,
+          receipts,
+          receipt: result.action.receipt ?? (confirmed ? host : undefined),
+        } : action));
+        setToast(result.creditEvents.some((event) => event.type === 'complete')
+          ? '双方已确认，完成与按时信用分已记入；连续守约奖励按规则另计'
+          : confirmed ? '双方已确认，回执与战报已同步' : '回执已同步，等待另一方确认；单方回执不加信用分');
+        return;
+      } catch (error) {
+        const confirmed = saveLocalPair();
+        setToast(`云端回执提交失败：${error instanceof Error ? error.message : '请稍后重试'}。已仅保存在本机${confirmed ? '，本机双方记录已确认' : '，等待另一方确认'}`);
+        return;
+      }
+    }
+
+    const confirmed = saveLocalPair();
+    setToast(confirmed ? '双方回执已在本机确认，信用事件已记录' : '回执已保存在本机，等待另一方确认；单方回执不加信用分');
   }
 
   function saveReport(report: string) {

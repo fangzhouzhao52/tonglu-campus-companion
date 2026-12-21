@@ -72,6 +72,7 @@ export type ReceiptInput = {
   role: 'host' | 'guest';
   source: 'meet' | 'manual' | 'legacy';
   createdAt?: string;
+  userId?: string;
 };
 
 function clampAttendees(value: number, total: number) {
@@ -90,6 +91,7 @@ export function createReceipt(input: ReceiptInput, total: number): Receipt {
     createdAt: input.createdAt ?? new Date().toISOString(),
     role: input.role,
     source: input.source,
+    userId: input.userId,
   };
 }
 
@@ -113,6 +115,7 @@ export function sanitizeReceipt(raw: unknown, total: number): Receipt | undefine
     createdAt,
     role: item.role === 'host' ? 'host' : 'guest',
     source: item.source === 'meet' || item.source === 'manual' ? item.source : 'legacy',
+    userId: typeof item.userId === 'string' && item.userId ? item.userId : undefined,
   };
 }
 

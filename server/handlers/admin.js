@@ -11,7 +11,7 @@ import crypto from 'node:crypto';
 import * as store from '../store.js';
 import { ApiError } from '../http.js';
 import { nowIso } from '../ids.js';
-import { CREDIT_DELTA } from './credit.js';
+import { CREDIT_DELTA, CREDIT_INITIAL, scoreCreditEvents, reverseCreditEvent as reverseCredit } from './credit.js';
 import { REPORT_NOTE } from './reports.js';
 
 export const EXPORT_KEY = process.env.EXPORT_KEY || '';
@@ -174,7 +174,7 @@ function creditRecordOf(db, userId) {
   if (!isPlainObject(db.credit)) db.credit = {};
   let record = db.credit[userId];
   if (!isPlainObject(record)) {
-    record = { score: 100, events: [] };
+    record = { score: CREDIT_INITIAL, events: [] };
     db.credit[userId] = record;
   }
   if (!Array.isArray(record.events)) record.events = [];
@@ -205,26 +205,31 @@ function mergeCreditEvents(rawList, db, knownUserIds) {
       skipped += 1;
       continue;
     }
+    const createdAt = typeof raw.createdAt === 'string' && raw.createdAt
+      ? raw.createdAt
+      : typeof raw.at === 'string' && raw.at ? raw.at : nowIso();
     record.events.push({
       id,
       actionId: typeof raw.actionId === 'string' ? raw.actionId : '',
       type,
       delta: CREDIT_DELTA[type],
-      at: typeof raw.at === 'string' && raw.at ? raw.at : nowIso(),
+      at: createdAt,
+      createdAt,
+      role: raw.role === 'host' || raw.role === 'guest' ? raw.role : 'system',
+      ...(typeof raw.counterpartId === 'string' ? { counterpartId: raw.counterpartId } : {}),
+      ...(typeof raw.receiptId === 'string' ? { receiptId: raw.receiptId } : {}),
+      ...(typeof raw.reversedAt === 'string' ? { reversedAt: raw.reversedAt } : {}),
+      ...(typeof raw.reversalReason === 'string' ? { reversalReason: raw.reversalReason } : {}),
     });
     touched.add(userId);
     restored += 1;
   }
 
-  // 受影响用户按时间顺序重放，得到与在线行为一致的分数（初始 100，逐步 clamp 0~100）
+  // 受影响用户按近 90 天窗口重算；过期事件仍保留在导出备份中。
   for (const userId of touched) {
     const record = creditRecordOf(db, userId);
-    record.events.sort((a, b) => (Date.parse(a.at) || 0) - (Date.parse(b.at) || 0));
-    let score = 100;
-    for (const event of record.events) {
-      score = Math.min(100, Math.max(0, score + event.delta));
-    }
-    record.score = score;
+    record.events.sort((a, b) => (Date.parse(a.createdAt || a.at) || 0) - (Date.parse(b.createdAt || b.at) || 0));
+    record.score = scoreCreditEvents(record.events);
   }
 
   return { restored, skipped };
@@ -264,4 +269,19 @@ export function restoreData(ctx) {
       },
     },
   };
+}
+
+/**
+ * 申诉成立后的撤销扣分（审计级操作，与导出/恢复同一把 EXPORT_KEY）。
+ * 演示环境没有人工审核后台：这里只提供撤销钩子，事件标记 reversedAt 后计分自动排除，留档不删除。
+ */
+export function reverseCreditEvent(ctx) {
+  requireExportKey(ctx);
+  const eventId = typeof ctx.body.eventId === 'string' ? ctx.body.eventId.trim() : '';
+  if (!eventId) throw new ApiError(400, 'INVALID_EVENT_ID', 'eventId 不能为空');
+  const reason = typeof ctx.body.reason === 'string' ? ctx.body.reason : '';
+  const event = reverseCredit(eventId, reason);
+  if (!event) throw new ApiError(404, 'EVENT_NOT_FOUND', '信用事件不存在');
+  store.save();
+  return { data: { event } };
 }

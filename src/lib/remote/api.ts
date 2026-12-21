@@ -1,6 +1,6 @@
 /** 云端同步：后端 API 契约的薄封装，字段与 server 端严格一致。 */
 
-import type { ActionItem, Category } from '../types';
+import type { ActionItem, Category, Receipt } from '../types';
 import { request } from './client';
 import type { RequestOptions } from './client';
 
@@ -80,9 +80,15 @@ export type ReportResult = {
 
 export type CreditEvent = {
   id?: string;
+  actionId?: string;
+  type?: string;
+  role?: 'host' | 'guest' | 'system';
   reason?: string;
   delta?: number;
   at?: string;
+  createdAt?: string;
+  counterpartId?: string;
+  receiptId?: string;
 };
 
 export type CreditSummary = {
@@ -251,6 +257,14 @@ export function saveAction(token: string, action: RemoteAction): Promise<RemoteA
 export function patchAction(token: string, id: string, patch: Partial<RemoteAction>): Promise<RemoteAction> {
   return request<{ action: RemoteAction }>(`/api/actions/${encodeURIComponent(id)}`, { method: 'PATCH', body: { patch }, token })
     .then((data) => data.action);
+}
+
+export function submitActionReceipt(token: string, id: string, receipt: Receipt): Promise<{ action: RemoteAction; receipt: Receipt; creditEvents: CreditEvent[] }> {
+  return request<{ action: RemoteAction; receipt: Receipt; creditEvents: CreditEvent[] }>(`/api/actions/${encodeURIComponent(id)}/receipts`, {
+    method: 'POST',
+    body: { receipt },
+    token,
+  });
 }
 
 export function joinAction(token: string, id: string, message: string): Promise<{ action: RemoteAction; messages: ThreadMessage[] }> {

@@ -1,6 +1,7 @@
-import type { CreditEvent, CreditEventType, FulfillAction } from './types';
+import type { ActionItem, Receipt } from '../../lib/types';
+import type { CreditEvent, CreditEventType, CreditRole, FulfillAction } from './types';
 
-export const CREDIT_BASE = 100;
+export const CREDIT_BASE = 60;
 export const RESCHEDULE_CUTOFF_MINUTES = 120;
 export const REMINDER_LEAD_MINUTES = 30;
 
@@ -8,18 +9,33 @@ const MINUTE_MS = 60_000;
 
 // 规则写在代码里，界面直接引用同一份数字，避免文案和计算不一致。
 export const CREDIT_RULES: Record<CreditEventType, number> = {
-  complete: 2,
-  'no-show': -20,
-  'late-cancel': -10,
+  complete: 3,
   'on-time': 1,
+  'streak-repair': 2,
+  'late-cancel': -10,
+  'no-show': -20,
+  'host-cancel': -15,
+  'errand-delivery': -15,
+  'errand-payment': -25,
+  'report-verified': -30,
+  'false-report': -10,
 };
 
 export const CREDIT_RULE_LABELS: Record<CreditEventType, string> = {
-  complete: '完成一次同路',
-  'no-show': '爽约（没有到场）',
+  complete: '双方确认完成一次同路',
+  'on-time': '双方确认按时到达',
+  'streak-repair': '连续 3 次无违约修复奖励',
   'late-cancel': '临时取消（距开始不足 2 小时）',
-  'on-time': '按时到达',
+  'no-show': '爽约（没有到场）',
+  'host-cancel': '发起人取消已有参与者的卡',
+  'errand-delivery': '跑腿未按约送达',
+  'errand-payment': '临时加价或拖欠报酬',
+  'report-verified': '举报核实成立',
+  'false-report': '恶意虚假举报',
 };
+
+export const CREDIT_WINDOW_DAYS = 90;
+const DAY_MS = 24 * 60 * MINUTE_MS;
 
 /** 解析 YYYY-MM-DD + HH:mm，失败返回 null（不抛错）。 */
 export function parseStartAt(date: string, time: string): Date | null {
@@ -48,18 +64,89 @@ export function actionStartAt(action: FulfillAction): Date | null {
   return parseStartAt(action.date, action.time);
 }
 
-export function computeCredit(events: CreditEvent[]): number {
+export function creditEventTime(event: Pick<CreditEvent, 'createdAt' | 'at'>): number {
+  const value = event.createdAt || event.at;
+  const time = new Date(value).getTime();
+  return Number.isNaN(time) ? 0 : time;
+}
+
+export function computeCredit(events: CreditEvent[], now: Date = new Date()): number {
+  const nowMs = now.getTime();
+  const cutoff = nowMs - CREDIT_WINDOW_DAYS * DAY_MS;
   const total = (events ?? []).reduce((sum, event) => {
+    const at = creditEventTime(event);
+    if (event.reversedAt || !at || at < cutoff || at > nowMs) return sum;
     const delta = typeof event?.delta === 'number' && Number.isFinite(event.delta) ? event.delta : 0;
     return sum + delta;
   }, CREDIT_BASE);
   return Math.max(0, Math.min(100, Math.round(total)));
 }
 
+type ReceiptCredit = Pick<Receipt, 'id' | 'role' | 'outcome' | 'createdAt' | 'userId'>;
+
+export function confirmedReceiptPair(receipts: ReceiptCredit[] | undefined): { host: ReceiptCredit; guest: ReceiptCredit } | null {
+  const host = (receipts ?? []).find((receipt) => receipt.role === 'host');
+  const guest = (receipts ?? []).find((receipt) => receipt.role === 'guest');
+  return host && guest ? { host, guest } : null;
+}
+
+/** 按时以参与者的碰头回执为准：不晚于开始后的两小时。 */
+export function receiptIsOnTime(action: Pick<ActionItem, 'date' | 'time'>, guest: ReceiptCredit): boolean {
+  const start = parseStartAt(action.date, action.time);
+  const confirmedAt = new Date(guest.createdAt).getTime();
+  return Boolean(start && !Number.isNaN(confirmedAt) && confirmedAt <= start.getTime() + 2 * 60 * MINUTE_MS);
+}
+
+/** 双方均确认完成后，为当前角色生成应有的事件类型；已有同回执记录时不重复加分。 */
+export function receiptCreditTypes(
+  action: Pick<ActionItem, 'id' | 'date' | 'time'>,
+  receipts: ReceiptCredit[] | undefined,
+  role: CreditRole,
+  existingEvents: CreditEvent[],
+  now: Date = new Date(),
+): CreditEventType[] {
+  if (role !== 'host' && role !== 'guest') return [];
+  const pair = confirmedReceiptPair(receipts);
+  if (!pair || pair.host.outcome !== 'done' || pair.guest.outcome !== 'done') return [];
+  const already = existingEvents.some((event) => event.actionId === action.id && event.type === 'complete' && event.role === role
+    && (event.receiptId ? event.receiptId === pair.guest.id : true));
+  if (already) return [];
+
+  const types: CreditEventType[] = ['complete'];
+  if (receiptIsOnTime(action, pair.guest)) types.push('on-time');
+
+  const nowMs = now.getTime();
+  const history = existingEvents
+    .filter((event) => creditEventTime(event) <= nowMs)
+    .sort((a, b) => creditEventTime(a) - creditEventTime(b));
+  let lastNegative = -1;
+  history.forEach((event, index) => { if (event.delta < 0) lastNegative = index; });
+  const completedSinceNegative = history.slice(lastNegative + 1).filter((event) => event.type === 'complete').length + 1;
+  if (completedSinceNegative > 0 && completedSinceNegative % 3 === 0) types.push('streak-repair');
+  return types;
+}
+
 export function creditTier(score: number): { label: string; tone: 'good' | 'warn' | 'risk' } {
-  if (score >= 90) return { label: '信用良好', tone: 'good' };
-  if (score >= 70) return { label: '需要留意', tone: 'warn' };
-  return { label: '受限', tone: 'risk' };
+  if (score >= 90) return { label: '信用优秀', tone: 'good' };
+  if (score >= 70) return { label: '信用良好', tone: 'good' };
+  if (score >= 60) return { label: '新手期', tone: 'warn' };
+  if (score >= 40) return { label: '受限', tone: 'risk' };
+  return { label: '冻结', tone: 'risk' };
+}
+
+/** 档位键，与服务端 creditTierOf 五档一致，用于本地申请前拦截。 */
+export function creditTierKey(score: number): 'excellent' | 'good' | 'new' | 'limited' | 'frozen' {
+  if (score >= 90) return 'excellent';
+  if (score >= 70) return 'good';
+  if (score >= 60) return 'new';
+  if (score >= 40) return 'limited';
+  return 'frozen';
+}
+
+/** 从报酬文字解析金额（元）；解析不出返回 NaN，按「不限额」处理。 */
+export function rewardAmount(text: string | undefined): number {
+  const match = String(text ?? '').match(/(\d+(?:\.\d+)?)\s*(?:元|块)|¥\s*(\d+(?:\.\d+)?)/);
+  return match ? Number(match[1] ?? match[2]) : Number.NaN;
 }
 
 export function canReschedule(action: FulfillAction, now: Date = new Date()): { ok: boolean; reason?: string } {

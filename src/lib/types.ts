@@ -73,6 +73,8 @@ export type Receipt = {
   createdAt: string;
   role: 'host' | 'guest';
   source: 'meet' | 'manual' | 'legacy';
+  /** 云端回执归属，用于识别同一搭档；本机旧回执可以没有。 */
+  userId?: string;
 };
 
 export type ActionItem = {
@@ -99,7 +101,10 @@ export type ActionItem = {
   completedAt?: string;
   /** @deprecated 由 receipt.note 派生 */
   report?: string;
+  /** 双方确认后用于展示战报的主回执；旧版单方回执也保留在这里。 */
   receipt?: Receipt;
+  /** 发起人与各参与者分别提交的回执；单方提交不会触发完成加分。 */
+  receipts?: Receipt[];
   cancelledAt?: string;
   userCreated?: boolean;
   job?: JobDetails;

@@ -252,7 +252,7 @@ export function InboxPage({ actions, cloudThreads = [], onOpen, onBack, onHome, 
             <div className="fl-empty">
               <CalendarClock size={26} />
               <h3>现在没有待处理的同路</h3>
-              <p>只有「未完成、并且开始时间还没到」的行动会出现在这里。本原型没有服务端，不会有人替你确认到场。</p>
+              <p>只有「未完成、并且开始时间还没到」的行动会出现在这里。到场由发起人与参与者双方回执确认，服务端据此记录信用分。</p>
               <button type="button" className="button button-primary" onClick={onHome}>去广场看看</button>
             </div>
           )}
@@ -357,11 +357,11 @@ export function InboxPage({ actions, cloudThreads = [], onOpen, onBack, onHome, 
               <span className="fl-eyebrow">CREDIT SCORE</span>
               <strong>{score}</strong>
               <span className={`fl-tier ${tier.tone}`}>{tier.label}</span>
-              <p>初始 {CREDIT_BASE} 分，按本机记录累加，最低 0 分、最高 100 分。</p>
+              <p>初始 {CREDIT_BASE} 分，仅统计近 90 天事件，旧记录仍保留；最低 0 分、最高 100 分。</p>
             </div>
             <div className="fl-score-side">
-              <p><ShieldAlert size={14} />信用分只是本机演示数据：没有服务端校验，重装或清空浏览器存储会归零。</p>
-              <p><CreditCard size={14} />等级：90 分及以上「信用良好」，70–89 分「需要留意」，70 分以下「受限」。</p>
+              <p><ShieldAlert size={14} />信用分由服务端按双方回执与规则记录，登录云端后与本机事件合并展示；清空浏览器存储后重新登录会从云端拉回。</p>
+              <p><CreditCard size={14} />等级：90 分及以上「信用优秀」，70–89 分「信用良好」，60–69 分「新手期」，40–59 分「受限」，40 分以下「冻结」。</p>
             </div>
           </div>
 
@@ -381,7 +381,7 @@ export function InboxPage({ actions, cloudThreads = [], onOpen, onBack, onHome, 
                 </li>
               ))}
             </ul>
-            <p className="fl-note"><Info size={14} />本原型目前只会在「取消」「爽约」时写入信用事件；完成加分与按时加分是预留规则，尚未自动记录。</p>
+            <p className="fl-note"><Info size={14} />完成与按时加分必须由发起人和参与者双方回执确认；单方提交不计分。连续 3 次无违约自动记录 +2 修复奖励。</p>
           </div>
 
           <div className="fl-card">
@@ -407,7 +407,7 @@ export function InboxPage({ actions, cloudThreads = [], onOpen, onBack, onHome, 
               <div className="fl-empty">
                 <CreditCard size={26} />
                 <h3>还没有信用事件</h3>
-                <p>改期不会扣分；距开始不足 2 小时取消会记 -10，标记爽约会记 -20。做好一次同路目前也不会自动加分。</p>
+                <p>改期不会扣分；距开始不足 2 小时取消会记 -10，标记爽约会记 -20。完成一次同路经双方回执确认后记 +3，按时到达另记 +1。</p>
               </div>
             )}
           </div>
@@ -415,7 +415,7 @@ export function InboxPage({ actions, cloudThreads = [], onOpen, onBack, onHome, 
       )}
 
       <p className="fl-footnote">
-        <Info size={14} />本机备注、改期与信用分只保存在当前浏览器；云端申请和线程消息保存在自建服务器，已读位置按浏览器分别记录。
+        <Info size={14} />本机备注与改期留存在当前浏览器；信用分、申请记录与线程消息保存在云端服务器，已读位置按浏览器分别记录。
       </p>
     </section>
   );

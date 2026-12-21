@@ -1,18 +1,93 @@
-/** 信用分：初始 100，按事件加减并 clamp 到 0~100 */
+/** 信用分：初始 60，只统计近 90 天事件并 clamp 到 0~100；旧事件继续留档。 */
 import * as store from '../store.js';
-import { ApiError, truncate } from '../http.js';
+import { ApiError, charLength, truncate } from '../http.js';
 import { newId, nowIso } from '../ids.js';
 
 export const CREDIT_DELTA = {
-  complete: 2,
+  complete: 3,
   'on-time': 1,
   'late-cancel': -10,
   'no-show': -20,
+  'streak-repair': 2,
+  'errand-delivery': -15,
+  'errand-payment': -25,
+  'host-cancel': -15,
+  'report-verified': -30,
+  'false-report': -10,
 };
 
-export const CREDIT_INITIAL = 100;
+export const CREDIT_INITIAL = 60;
+export const CREDIT_WINDOW_MS = 90 * 24 * 60 * 60 * 1000;
+export const DAILY_POSITIVE_CAP = 9;
+export const PAIR_COMPLETE_LIMIT = 2;
+export const PAIR_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+// 校园业务按中国标准时间划分自然日，避免部署机器时区影响上限。
+const CREDIT_TIMEZONE_OFFSET_MS = 8 * 60 * 60 * 1000;
 
-function creditRecord(userId) {
+function eventTime(event) {
+  const time = Date.parse(event?.createdAt || event?.at || '');
+  return Number.isFinite(time) ? time : 0;
+}
+
+export function scoreCreditEvents(events, now = Date.now()) {
+  const cutoff = now - CREDIT_WINDOW_MS;
+  const total = (Array.isArray(events) ? events : []).reduce((sum, event) => {
+    const at = eventTime(event);
+    if (!at || at < cutoff || at > now || event.reversedAt) return sum;
+    return sum + (Number.isFinite(event?.delta) ? event.delta : 0);
+  }, CREDIT_INITIAL);
+  return Math.min(100, Math.max(0, Math.round(total)));
+}
+
+/** 同一搭档 7 天最多两次完成加分；所有正向事件共用每日 +9 上限。 */
+export function canGrantPositive(events, type, counterpartId, now = Date.now()) {
+  const delta = CREDIT_DELTA[type];
+  if (!Number.isFinite(delta) || delta <= 0) return false;
+  const nowMs = typeof now === 'number' ? now : Date.parse(now instanceof Date ? now.toISOString() : String(now));
+  const list = Array.isArray(events) ? events : [];
+  const active = list.filter((event) => {
+    const at = eventTime(event);
+    return at > 0 && at <= nowMs && !event.reversedAt;
+  });
+  const day = Math.floor((nowMs + CREDIT_TIMEZONE_OFFSET_MS) / DAY_MS);
+  const usedToday = active.reduce((sum, event) => {
+    if (Math.floor((eventTime(event) + CREDIT_TIMEZONE_OFFSET_MS) / DAY_MS) !== day) return sum;
+    return sum + (Number.isFinite(event.delta) && event.delta > 0 ? event.delta : 0);
+  }, 0);
+  if (usedToday + delta > DAILY_POSITIVE_CAP) return false;
+  if (type === 'complete') {
+    const pairCount = active.filter((event) => event.type === 'complete'
+      && event.counterpartId === counterpartId && eventTime(event) >= nowMs - PAIR_WINDOW_MS).length;
+    if (pairCount >= PAIR_COMPLETE_LIMIT) return false;
+  }
+  return true;
+}
+
+/** 信用档位，与前端 creditTier 五档保持一致。 */
+export function creditTierOf(score) {
+  if (score >= 90) return 'excellent';
+  if (score >= 70) return 'good';
+  if (score >= 60) return 'new';
+  if (score >= 40) return 'limited';
+  return 'frozen';
+}
+
+/** 从报酬文字里解析金额（元）；解析不出返回 NaN，调用方按「不限额」处理。 */
+export function rewardAmount(text) {
+  const match = String(text || '').match(/(\d+(?:\.\d+)?)\s*(?:元|块)|¥\s*(\d+(?:\.\d+)?)/);
+  return match ? Number(match[1] ?? match[2]) : Number.NaN;
+}
+
+/** 发起人取消一张已有参与者的卡：记 host-cancel −15；无参与者不罚。 */
+export function recordHostCancel(action) {
+  if (!action?.ownerId || !Array.isArray(action.participants) || action.participants.length === 0) return null;
+  return appendCreditEvent(action.ownerId, action.id, 'host-cancel', 'host', {
+    counterpartId: action.participants[0]?.userId,
+  });
+}
+
+export function creditRecord(userId) {
   const db = store.data();
   if (!db.credit || typeof db.credit !== 'object' || Array.isArray(db.credit)) db.credit = {};
   let record = db.credit[userId];
@@ -21,9 +96,90 @@ function creditRecord(userId) {
     db.credit[userId] = record;
   }
   if (!Array.isArray(record.events)) record.events = [];
-  if (!Number.isFinite(record.score)) record.score = CREDIT_INITIAL;
-  record.score = Math.min(100, Math.max(0, Math.round(record.score)));
+  record.score = scoreCreditEvents(record.events);
   return record;
+}
+
+export function appendCreditEvent(userId, actionId, type, role, options = {}) {
+  const record = creditRecord(userId);
+  const createdAt = options.createdAt || nowIso();
+  const event = {
+    id: newId('c'),
+    actionId,
+    type,
+    delta: CREDIT_DELTA[type],
+    at: createdAt,
+    createdAt,
+    role,
+    ...(options.counterpartId ? { counterpartId: options.counterpartId } : {}),
+    ...(options.receiptId ? { receiptId: options.receiptId } : {}),
+    ...(options.violationId ? { violationId: options.violationId } : {}),
+    ...(options.reportId ? { reportId: options.reportId } : {}),
+    ...(options.appealId ? { appealId: options.appealId } : {}),
+    ...(options.reversedAt ? { reversedAt: options.reversedAt } : {}),
+    ...(options.reversalReason ? { reversalReason: options.reversalReason } : {}),
+  };
+  record.events.push(event);
+  record.score = scoreCreditEvents(record.events);
+  return event;
+}
+
+function appendPositiveEvent(userId, actionId, type, role, options = {}) {
+  const at = Date.parse(options.createdAt || nowIso());
+  const record = creditRecord(userId);
+  if (!canGrantPositive(record.events, type, options.counterpartId, at)) return null;
+  return appendCreditEvent(userId, actionId, type, role, options);
+}
+
+function receiptOnTime(action, guest) {
+  const start = Date.parse(`${action.date}T${action.time}:00`);
+  const confirmedAt = Date.parse(guest.createdAt);
+  return Number.isFinite(start) && Number.isFinite(confirmedAt) && confirmedAt <= start + 2 * 60 * 60 * 1000;
+}
+
+/** 双方 done 回执齐全后，为发起人和该参与者分别记分；单方回执不进入这里。 */
+export function grantReceiptCredits(action, guestReceipt) {
+  const receipts = Array.isArray(action.receipts) ? action.receipts : [];
+  const hostReceipt = receipts.find((item) => item.role === 'host');
+  if (!hostReceipt || !guestReceipt || hostReceipt.outcome !== 'done' || guestReceipt.outcome !== 'done') return [];
+  const createdAt = nowIso();
+  const generated = [];
+  const subjects = [
+    { userId: action.ownerId, role: 'host', counterpartId: guestReceipt.userId },
+    { userId: guestReceipt.userId, role: 'guest', counterpartId: action.ownerId },
+  ];
+
+  for (const subject of subjects) {
+    if (!subject.userId) continue;
+    const record = creditRecord(subject.userId);
+    const duplicate = record.events.some((event) => event.actionId === action.id && event.type === 'complete'
+      && event.role === subject.role && (event.receiptId ? event.receiptId === guestReceipt.id : true));
+    if (duplicate) continue;
+    const granted = [
+      appendPositiveEvent(subject.userId, action.id, 'complete', subject.role, {
+        createdAt, counterpartId: subject.counterpartId, receiptId: guestReceipt.id,
+      }),
+    ];
+    if (receiptOnTime(action, guestReceipt)) {
+      granted.push(appendPositiveEvent(subject.userId, action.id, 'on-time', subject.role, {
+        createdAt, counterpartId: subject.counterpartId, receiptId: guestReceipt.id,
+      }));
+    }
+
+    const history = creditRecord(subject.userId).events.slice().sort((a, b) => eventTime(a) - eventTime(b));
+    let lastNegative = -1;
+    history.forEach((event, index) => { if (event.delta < 0) lastNegative = index; });
+    const streak = history.slice(lastNegative + 1).filter((event) => event.type === 'complete').length;
+    if (streak > 0 && streak % 3 === 0) {
+      granted.push(appendPositiveEvent(subject.userId, action.id, 'streak-repair', subject.role, {
+        createdAt, counterpartId: subject.counterpartId, receiptId: guestReceipt.id,
+      }));
+    }
+    for (const event of granted) {
+      if (event) generated.push(event);
+    }
+  }
+  return generated;
 }
 
 export function getCredit(ctx) {
@@ -31,21 +187,82 @@ export function getCredit(ctx) {
   return { data: { score: record.score, events: record.events } };
 }
 
+/** 由对方标记的违规类型：需要校验举报人与被举报人在同一张卡上的关系。 */
+const COUNTERPART_VIOLATIONS = new Set(['errand-delivery', 'errand-payment']);
+
+function userExists(userId) {
+  return store.data().users.some((user) => user.id === userId);
+}
+
+/**
+ * 解析一条违规扣分的归属对象。
+ * - 本人违约（临时取消/爽约/发起人取消/恶意举报）记在本人名下；
+ * - 跑腿违规由对方标记：未送达记在跑腿参与者名下，加价拖欠记在发起人名下；
+ * - 举报核实记在被举报人名下（属审计级操作，演示环境无人工审核后台）。
+ */
+function resolveViolationSubject(action, reporter, type, targetUserId) {
+  if (type === 'errand-delivery') {
+    if (!action || action.ownerId !== reporter.id) {
+      throw new ApiError(403, 'NOT_HOST', '只有发起人可以标记跑腿未按约送达');
+    }
+    const target = action.participants?.find((item) => item.userId === targetUserId);
+    if (!target) throw new ApiError(400, 'INVALID_TARGET', '被标记者不是这张卡的参与者');
+    return { userId: target.userId, role: 'guest' };
+  }
+  if (type === 'errand-payment') {
+    const isParticipant = action?.participants?.some((item) => item.userId === reporter.id);
+    if (!isParticipant) throw new ApiError(403, 'NOT_PARTICIPANT', '只有参与者可以标记报酬纠纷');
+    if (!action.ownerId) throw new ApiError(400, 'INVALID_TARGET', '这张卡没有发起人');
+    return { userId: action.ownerId, role: 'host' };
+  }
+  if (type === 'report-verified') {
+    if (!targetUserId || !userExists(targetUserId)) {
+      throw new ApiError(400, 'INVALID_TARGET', '举报核实需要指定被举报用户');
+    }
+    return { userId: targetUserId, role: 'system' };
+  }
+  // late-cancel / no-show / host-cancel / false-report 记在本人名下
+  const role = action?.ownerId === reporter.id ? 'host'
+    : action?.participants?.some((item) => item.userId === reporter.id) ? 'guest' : 'system';
+  return { userId: reporter.id, role };
+}
+
+/** 申诉成立后撤销一条扣分：标记 reversedAt，计分自动排除；不删除留档。 */
+export function reverseCreditEvent(eventId, reason) {
+  const db = store.data();
+  for (const record of Object.values(db.credit || {})) {
+    if (!Array.isArray(record.events)) continue;
+    const event = record.events.find((item) => item.id === eventId);
+    if (event) {
+      event.reversedAt = nowIso();
+      event.reversalReason = truncate(String(reason || '申诉成立，撤销扣分'), 120);
+      record.score = scoreCreditEvents(record.events);
+      return event;
+    }
+  }
+  return null;
+}
+
 export function addCreditEvent(ctx) {
   const actionId = truncate(typeof ctx.body.actionId === 'string' ? ctx.body.actionId : '', 128).trim();
   if (!actionId) throw new ApiError(400, 'INVALID_ACTION_ID', 'actionId 不能为空');
 
   const type = typeof ctx.body.type === 'string' ? ctx.body.type.trim() : '';
+  if (type === 'complete' || type === 'on-time' || type === 'streak-repair') {
+    throw new ApiError(409, 'RECEIPT_REQUIRED', '完成、按时与守约奖励只能由双方回执或系统规则生成');
+  }
   if (!Object.hasOwn(CREDIT_DELTA, type)) {
-    throw new ApiError(400, 'INVALID_TYPE', 'type 只能是 complete / on-time / late-cancel / no-show');
+    throw new ApiError(400, 'INVALID_TYPE', 'type 只能是违约/违规类型');
   }
 
-  const record = creditRecord(ctx.user.id);
-  const delta = CREDIT_DELTA[type];
-  const event = { id: newId('c'), actionId, type, delta, at: nowIso() };
-  record.events.push(event);
-  record.score = Math.min(100, Math.max(0, record.score + delta));
+  const targetUserId = typeof ctx.body.targetUserId === 'string' ? ctx.body.targetUserId.trim() : '';
+  const action = store.data().actions.find((item) => item.id === actionId);
+  const subject = resolveViolationSubject(action, ctx.user, type, targetUserId);
+  const event = appendCreditEvent(subject.userId, actionId, type, subject.role, {
+    counterpartId: subject.userId === ctx.user.id ? undefined : ctx.user.id,
+  });
   store.save();
 
+  const record = creditRecord(subject.userId);
   return { status: 201, data: { score: record.score, event, events: record.events } };
 }

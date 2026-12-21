@@ -88,6 +88,7 @@ const ROUTES = [
   { method: 'PATCH', path: '/api/actions/:id', handler: actionHandlers.patchAction, auth: true },
   { method: 'DELETE', path: '/api/actions/:id', handler: actionHandlers.deleteAction, auth: true },
   { method: 'POST', path: '/api/actions/:id/join', handler: actionHandlers.joinAction, auth: true },
+  { method: 'POST', path: '/api/actions/:id/receipts', handler: actionHandlers.submitReceipt, auth: true },
   { method: 'GET', path: '/api/threads/:actionId', handler: threadHandlers.listMessages, auth: true, body: false },
   {
     method: 'POST',
@@ -101,6 +102,7 @@ const ROUTES = [
   // 管理员级：x-export-key 保护，不是用户级接口
   { method: 'GET', path: '/api/export', handler: adminHandlers.exportData, body: false },
   { method: 'POST', path: '/api/restore', handler: adminHandlers.restoreData },
+  { method: 'POST', path: '/api/admin/credit/reverse', handler: adminHandlers.reverseCreditEvent },
   // Web Push：public-key 无需鉴权（客户端订阅前先取公钥），另外两个必须登录
   { method: 'GET', path: '/api/push/public-key', handler: pushHandlers.publicKey, body: false },
   { method: 'POST', path: '/api/push/subscribe', handler: pushHandlers.subscribe, auth: true },

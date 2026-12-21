@@ -20,6 +20,7 @@
 
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import { loadActions, saveActions } from '../storage';
+import { mergeCreditEvents } from '../../modules/fulfillment/store';
 import type { ActionItem } from '../types';
 import * as api from './api';
 import type { AuthPayload, OAuthProvider, RemoteAction, RestoreResult } from './api';
@@ -484,6 +485,7 @@ async function performSync(session: RemoteSession): Promise<SyncResult> {
   let score: number | undefined;
   try {
     const credit = await api.getCredit(session.token);
+    mergeCreditEvents(credit.events);
     score = credit.score;
   } catch {
     // 信用分只是附加展示：接口不可用不影响同步结果，进度与错误仍在返回值里。

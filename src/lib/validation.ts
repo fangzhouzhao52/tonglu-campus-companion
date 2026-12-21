@@ -66,7 +66,12 @@ export function sanitizeAction(raw: unknown): ActionItem | null {
     settlement: cleanText(rawJob.settlement, '结算方式待确认').slice(0, 60),
   } : undefined;
   const delivery = sanitizeDelivery(item.delivery, category);
-  const receipt = sanitizeReceipt(item.receipt, total) ?? receiptFromLegacy({
+  const receipts = Array.isArray(item.receipts)
+    ? item.receipts.map((entry) => sanitizeReceipt(entry, total)).filter((entry): entry is NonNullable<typeof entry> => Boolean(entry))
+    : [];
+  const pairedHost = receipts.find((entry) => entry.role === 'host');
+  const pairedGuest = receipts.find((entry) => entry.role === 'guest');
+  const receipt = sanitizeReceipt(item.receipt, total) ?? (pairedHost && pairedGuest ? pairedHost : undefined) ?? receiptFromLegacy({
     id,
     total,
     current,
@@ -102,10 +107,12 @@ export function sanitizeAction(raw: unknown): ActionItem | null {
     completedAt: receipt ? receipt.createdAt.slice(0, 10) : completed && isDateString(item.completedAt) ? item.completedAt : undefined,
     report: receipt ? receipt.note : cleanText(item.report).slice(0, 40),
     receipt,
+    receipts,
     cancelledAt: typeof item.cancelledAt === 'string' && !Number.isNaN(new Date(item.cancelledAt).getTime()) ? item.cancelledAt : undefined,
     userCreated: item.userCreated === true,
     job,
     delivery,
+    minCredit: typeof item.minCredit === 'number' && Number.isFinite(item.minCredit) ? clampNumber(item.minCredit, 0, 1, 100) : undefined,
   };
 }
 

@@ -146,6 +146,14 @@ function makeAction(overrides = {}) {
 let server;
 let dataDir;
 
+async function registerUser(username) {
+  const res = await api(server.baseUrl, 'POST', '/api/auth/register', {
+    body: { username, password: 'pass123456' },
+  });
+  assert.equal(res.status, 201, `注册 ${username} 失败：${res.text}`);
+  return res.json.data;
+}
+
 before(async () => {
   dataDir = makeTempDataDir();
   server = await startServer(dataDir);
@@ -779,31 +787,30 @@ test('举报：真实入库并明确告知无人工审核', async () => {
   assert.equal(longDetail.status, 400);
 });
 
-test('信用分：初始 100，事件累加并 clamp 到 0~100', async () => {
+test('信用分：初始 60，完成不能绕过回执，负分 clamp 到 0', async () => {
   const initial = await api(server.baseUrl, 'GET', '/api/me/credit', { token: bob.token });
   assert.equal(initial.status, 200);
-  assert.equal(initial.json.data.score, 100);
+  assert.equal(initial.json.data.score, 60);
   assert.deepEqual(initial.json.data.events, []);
 
   const completed = await api(server.baseUrl, 'POST', '/api/me/credit', {
     token: bob.token,
     body: { actionId: 'act_local_1', type: 'complete' },
   });
-  assert.equal(completed.status, 201);
-  assert.equal(completed.json.data.event.delta, 2);
-  // 已经是 100 分，+2 后仍被 clamp 在 100
-  assert.equal(completed.json.data.score, 100);
+  assert.equal(completed.status, 409);
+  assert.equal(completed.json.error.code, 'RECEIPT_REQUIRED');
 
-  await api(server.baseUrl, 'POST', '/api/me/credit', {
+  const late = await api(server.baseUrl, 'POST', '/api/me/credit', {
     token: bob.token,
     body: { actionId: 'act_local_1', type: 'late-cancel' },
   });
+  assert.equal(late.json.data.event.role, 'guest');
+  assert.equal(late.json.data.event.createdAt, late.json.data.event.at);
   const afterLate = await api(server.baseUrl, 'GET', '/api/me/credit', { token: bob.token });
-  assert.equal(afterLate.json.data.score, 90);
-  assert.equal(afterLate.json.data.events.length, 2);
-  assert.equal(afterLate.json.data.events[1].delta, -10);
+  assert.equal(afterLate.json.data.score, 50);
+  assert.equal(afterLate.json.data.events.length, 1);
+  assert.equal(afterLate.json.data.events[0].delta, -10);
 
-  // clamp 下限 0
   for (let i = 0; i < 6; i += 1) {
     await api(server.baseUrl, 'POST', '/api/me/credit', {
       token: bob.token,
@@ -819,6 +826,202 @@ test('信用分：初始 100，事件累加并 clamp 到 0~100', async () => {
   });
   assert.equal(badType.status, 400);
   assert.equal(badType.json.error.code, 'INVALID_TYPE');
+});
+
+test('双方回执：单方不加分，双方完成后双方各得完成与按时分且幂等', async () => {
+  const now = new Date(Date.now() + 60 * 60 * 1000);
+  const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const time = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+  const guestReg = await api(server.baseUrl, 'POST', '/api/auth/register', {
+    body: { username: 'dave2_campus', password: 'pass123456' },
+  });
+  const guest = guestReg.json.data;
+  const created = await api(server.baseUrl, 'POST', '/api/actions', {
+    token: alice.token,
+    body: { action: makeAction({ id: 'act_receipt_1', date, time }) },
+  });
+  assert.equal(created.status, 201);
+  await api(server.baseUrl, 'POST', '/api/actions/act_receipt_1/join', { token: guest.token, body: {} });
+
+  const guestReceipt = await api(server.baseUrl, 'POST', '/api/actions/act_receipt_1/receipts', {
+    token: guest.token,
+    body: { receipt: { outcome: 'done', attendees: 2, note: '参与者确认', checklist: [0] } },
+  });
+  assert.equal(guestReceipt.status, 201);
+  assert.deepEqual(guestReceipt.json.data.creditEvents, []);
+  assert.equal(guestReceipt.json.data.action.receipt, undefined);
+
+  const hostReceipt = await api(server.baseUrl, 'POST', '/api/actions/act_receipt_1/receipts', {
+    token: alice.token,
+    body: { receipt: { outcome: 'done', attendees: 2, note: '发起人确认', checklist: [0] } },
+  });
+  assert.equal(hostReceipt.status, 201);
+  assert.deepEqual(hostReceipt.json.data.creditEvents.map((event) => [event.type, event.delta, event.role]), [
+    ['complete', 3, 'host'],
+    ['on-time', 1, 'host'],
+  ]);
+  assert.equal(hostReceipt.json.data.action.receipt.role, 'host');
+
+  const aliceCredit = await api(server.baseUrl, 'GET', '/api/me/credit', { token: alice.token });
+  const guestCredit = await api(server.baseUrl, 'GET', '/api/me/credit', { token: guest.token });
+  assert.equal(aliceCredit.json.data.score, 64);
+  assert.equal(guestCredit.json.data.score, 64);
+  assert.equal(guestCredit.json.data.events.filter((event) => event.actionId === 'act_receipt_1').length, 2);
+
+  const repeated = await api(server.baseUrl, 'POST', '/api/actions/act_receipt_1/receipts', {
+    token: alice.token,
+    body: { receipt: { outcome: 'done', attendees: 2 } },
+  });
+  assert.equal(repeated.status, 200);
+  assert.deepEqual(repeated.json.data.creditEvents, []);
+  const guestAgain = await api(server.baseUrl, 'GET', '/api/me/credit', { token: guest.token });
+  assert.equal(guestAgain.json.data.score, 64);
+});
+
+test('分级拦截：冻结档申请加入 → 403 CREDIT_FROZEN', async () => {
+  const fz = await registerUser('fz_join');
+  // 两次爽约：60 → 40 → 20，落入冻结档
+  await api(server.baseUrl, 'POST', '/api/me/credit', { token: fz.token, body: { actionId: 'act_local_1', type: 'no-show' } });
+  await api(server.baseUrl, 'POST', '/api/me/credit', { token: fz.token, body: { actionId: 'act_local_1', type: 'no-show' } });
+  const frozen = await api(server.baseUrl, 'GET', '/api/me/credit', { token: fz.token });
+  assert.ok(frozen.json.data.score < 40, `期望低于 40，实际 ${frozen.json.data.score}`);
+
+  const joined = await api(server.baseUrl, 'POST', '/api/actions/act_local_1/join', { token: fz.token, body: {} });
+  assert.equal(joined.status, 403);
+  assert.equal(joined.json.error.code, 'CREDIT_FROZEN');
+});
+
+test('跑腿报酬上限：新手期只能接 ≤10 元，超额 → 403 CREDIT_TIER_LIMIT', async () => {
+  const nw = await registerUser('nw_errand');
+  const created = await api(server.baseUrl, 'POST', '/api/actions', {
+    token: alice.token,
+    body: { action: makeAction({ id: 'act_errand_cap', category: '跑腿互助', delivery: { dropName: '南门菜鸟驿站', reward: '20元帮忙取快递' } }) },
+  });
+  assert.equal(created.status, 201);
+  const over = await api(server.baseUrl, 'POST', '/api/actions/act_errand_cap/join', { token: nw.token, body: {} });
+  assert.equal(over.status, 403);
+  assert.equal(over.json.error.code, 'CREDIT_TIER_LIMIT');
+
+  const cheap = await api(server.baseUrl, 'POST', '/api/actions', {
+    token: alice.token,
+    body: { action: makeAction({ id: 'act_errand_cheap', category: '跑腿互助', delivery: { dropName: '东门', reward: '8元' } }) },
+  });
+  assert.equal(cheap.status, 201);
+  const ok = await api(server.baseUrl, 'POST', '/api/actions/act_errand_cheap/join', { token: nw.token, body: {} });
+  assert.equal(ok.status, 200);
+});
+
+test('违规归属：未送达记参与者，报酬纠纷记发起人，越权标记 → 403', async () => {
+  const h = await registerUser('attr_host');
+  const g = await registerUser('attr_guest');
+  const created = await api(server.baseUrl, 'POST', '/api/actions', {
+    token: h.token,
+    body: { action: makeAction({ id: 'act_attr', category: '跑腿互助', delivery: { dropName: '食堂', reward: '10元' } }) },
+  });
+  assert.equal(created.status, 201);
+  await api(server.baseUrl, 'POST', '/api/actions/act_attr/join', { token: g.token, body: {} });
+
+  // 发起人标记跑腿未按约送达 → 记到参与者名下
+  const delivery = await api(server.baseUrl, 'POST', '/api/me/credit', {
+    token: h.token,
+    body: { actionId: 'act_attr', type: 'errand-delivery', targetUserId: g.user.id },
+  });
+  assert.equal(delivery.status, 201);
+  const gCredit = await api(server.baseUrl, 'GET', '/api/me/credit', { token: g.token });
+  const deliveryEvent = gCredit.json.data.events.find((event) => event.type === 'errand-delivery');
+  assert.ok(deliveryEvent, '参与者名下应有 errand-delivery 事件');
+  assert.equal(deliveryEvent.role, 'guest');
+  assert.equal(deliveryEvent.delta, -15);
+
+  // 参与者标记报酬纠纷 → 记到发起人名下
+  const payment = await api(server.baseUrl, 'POST', '/api/me/credit', {
+    token: g.token,
+    body: { actionId: 'act_attr', type: 'errand-payment' },
+  });
+  assert.equal(payment.status, 201);
+  const hCredit = await api(server.baseUrl, 'GET', '/api/me/credit', { token: h.token });
+  const paymentEvent = hCredit.json.data.events.find((event) => event.type === 'errand-payment');
+  assert.ok(paymentEvent, '发起人名下应有 errand-payment 事件');
+  assert.equal(paymentEvent.role, 'host');
+  assert.equal(paymentEvent.delta, -25);
+
+  // 参与者不能标记未送达
+  const forbidden = await api(server.baseUrl, 'POST', '/api/me/credit', {
+    token: g.token,
+    body: { actionId: 'act_attr', type: 'errand-delivery', targetUserId: g.user.id },
+  });
+  assert.equal(forbidden.status, 403);
+  assert.equal(forbidden.json.error.code, 'NOT_HOST');
+});
+
+test('发布拦截：新手期无完成记录不能发兼职卡；冻结档不能发布', async () => {
+  const pw = await registerUser('pw_newbie');
+  const job = await api(server.baseUrl, 'POST', '/api/actions', {
+    token: pw.token,
+    body: { action: makeAction({ id: 'act_job_newbie', category: '兼职协作' }) },
+  });
+  assert.equal(job.status, 403);
+  assert.equal(job.json.error.code, 'NEED_COMPLETION');
+
+  // 驱动到冻结档后尝试发布
+  await api(server.baseUrl, 'POST', '/api/me/credit', { token: pw.token, body: { actionId: 'act_job_newbie', type: 'no-show' } });
+  await api(server.baseUrl, 'POST', '/api/me/credit', { token: pw.token, body: { actionId: 'act_job_newbie', type: 'no-show' } });
+  const frozen = await api(server.baseUrl, 'POST', '/api/actions', {
+    token: pw.token,
+    body: { action: makeAction({ id: 'act_job_frozen', category: '办事同行' }) },
+  });
+  assert.equal(frozen.status, 403);
+  assert.equal(frozen.json.error.code, 'CREDIT_LIMITED');
+});
+
+test('审计撤销：申诉成立后撤销扣分，计分排除且留档；校验 key 与 404', async () => {
+  const dir = makeTempDataDir();
+  const key = 'test-reverse-key';
+  const srv = await startServer(dir, { EXPORT_KEY: key });
+  const call = (method, pathname, options) => api(srv.baseUrl, method, pathname, options);
+  try {
+    const reg = await call('POST', '/api/auth/register', { body: { username: 'rev_user', password: 'pass123456' } });
+    assert.equal(reg.status, 201);
+    const token = reg.json.data.token;
+
+    const evRes = await call('POST', '/api/me/credit', { token, body: { actionId: 'act_rev', type: 'late-cancel' } });
+    assert.equal(evRes.status, 201);
+    const eventId = evRes.json.data.event.id;
+    let credit = await call('GET', '/api/me/credit', { token });
+    assert.equal(credit.json.data.score, 50);
+
+    // 错误 key → 403 FORBIDDEN
+    const wrong = await call('POST', '/api/admin/credit/reverse', {
+      body: { eventId, reason: 'x' },
+      headers: { 'x-export-key': 'nope' },
+    });
+    assert.equal(wrong.status, 403);
+    assert.equal(wrong.json.error.code, 'FORBIDDEN');
+
+    const reversed = await call('POST', '/api/admin/credit/reverse', {
+      body: { eventId, reason: '举报不成立，撤销扣分' },
+      headers: { 'x-export-key': key },
+    });
+    assert.equal(reversed.status, 200);
+    assert.equal(reversed.json.data.event.id, eventId);
+    assert.ok(reversed.json.data.event.reversedAt);
+    assert.equal(reversed.json.data.event.reversalReason, '举报不成立，撤销扣分');
+
+    credit = await call('GET', '/api/me/credit', { token });
+    assert.equal(credit.json.data.score, 60);
+    assert.equal(credit.json.data.events.length, 1);
+    assert.ok(credit.json.data.events[0].reversedAt);
+
+    const missing = await call('POST', '/api/admin/credit/reverse', {
+      body: { eventId: 'nope' },
+      headers: { 'x-export-key': key },
+    });
+    assert.equal(missing.status, 404);
+    assert.equal(missing.json.error.code, 'EVENT_NOT_FOUND');
+  } finally {
+    await srv.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('未知路由 404，方法不支持 405', async () => {
@@ -1059,14 +1262,14 @@ test('配置 EXPORT_KEY 后：导出不含 users/口令字段，恢复为合并�
       asAdmin({
         body: {
           creditEvents: [
-            // 故意传 delta: 999，服务端应忽略并按 complete 重算成 +2
+            // 故意传 delta: 999，服务端应忽略并按 complete 重算成 +3
             {
               id: 'ce_1',
               userId: knownUserId,
               actionId: 'card_live',
               type: 'complete',
               delta: 999,
-              at: '2030-01-01T00:00:00.000Z',
+              at: new Date().toISOString(),
             },
             {
               id: 'ce_2',
@@ -1085,10 +1288,10 @@ test('配置 EXPORT_KEY 后：导出不含 users/口令字段，恢复为合并�
     assert.equal(creditRestore.json.data.skippedDetail.creditEvents, 1);
 
     const credit = await call('GET', '/api/me/credit', { token });
-    // 在线 late-cancel 后是 90，再补一条 complete(+2) → 92
-    assert.equal(credit.json.data.score, 92);
+    // 初始 60，在线 late-cancel 后是 50，再补一条 complete(+3) → 53
+    assert.equal(credit.json.data.score, 53);
     assert.equal(credit.json.data.events.length, 2);
-    assert.equal(credit.json.data.events.find((e) => e.id === 'ce_1').delta, 2);
+    assert.equal(credit.json.data.events.find((e) => e.id === 'ce_1').delta, 3);
 
     const creditAgain = await call(
       'POST',
