@@ -1,0 +1,52 @@
+name: CI
+
+# 三件套 + 完整构建。任何一步红了就不该合并/发布。
+#
+# 为什么用 windows-latest：npm run build 的最后一步（npm run zip）用 PowerShell 的
+# Compress-Archive 打离线安装包，Linux runner 上没有 powershell 可执行文件。
+# 项目本来就在 Windows 上开发与发布，CI 跑同一平台才能验证真正会产出的那个包。
+# 后端测试会 spawn 子进程跑真实 HTTP，与平台无关，在 Windows 上同样稳定。
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      # 用 npm ci 而不是 npm install：严格按 package-lock.json 装，保证可复现
+      - name: 安装依赖
+        run: npm ci
+
+      - name: 类型检查（tsc --noEmit）
+        run: npm run typecheck
+
+      - name: 前端单测（vitest）
+        run: npm test
+
+      - name: 后端集成测试（node --test，真实 HTTP + 临时数据目录）
+        run: npm run server:test
+
+      - name: 构建（含离线安装包 zip）
+        run: npm run build
+
+      # 构建产物留档，出问题时能直接拿到那一版的包，不用本地复现
+      - name: 上传构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: |
+            dist/index.html
+            dist/assets
+            dist/download/tonglu.zip
+          if-no-files-found: error
+          retention-days: 14
