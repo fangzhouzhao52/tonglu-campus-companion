@@ -147,10 +147,10 @@ export async function parseAction(ctx) {
   try {
     const { parsed, model } = await callModel(
       text,
-      '你是校园同行平台的表单助手。把用户的一句话拆成行动卡草稿，只输出 JSON 对象：' +
-        'title(4-36字，保留原话核心事项), description(10-200字行动说明，不提问、不解释规则), ' +
+      '你是校园任务平台的表单助手。把用户的一句话拆成任务卡草稿，只输出 JSON 对象：' +
+        'title(4-36字，保留原话核心事项), description(10-200字任务说明，不提问、不解释规则), ' +
         `category(必须是 ${CATEGORIES.join('/')} 之一), date(YYYY-MM-DD), time(HH:mm 24小时制), ` +
-        'total(2-9的整数,含发起人,未提及给2), location(原话中的校园地点,没提到给空字符串)。' +
+        'total(2-9的整数,含发布人,未提及给2), location(原话中的校园地点,没提到给空字符串)。' +
         '「帮我取/送/带东西」这类请人跑腿的话归为跑腿互助；此时额外输出 dropLocation(要送达的地点,原话没提到给空字符串) 与 reward(报酬或感谢方式,未提及给空字符串，仅描述不承诺代收钱款)。' +
         '所有字段必须忠实原话，不得改写成其他活动；“下午/晚上”换算成 24 小时制；' +
         '未提日期给明天，未提时间给16:30。' +
@@ -196,11 +196,11 @@ export async function recommendReasons(ctx) {
 
   try {
     const { parsed, model } = await callModel(
-      JSON.stringify({ intent: intent || '（用户未填写具体意图，按卡片本身解释）', candidates }),
-      '你是校园同行平台的推荐解释助手。根据候选行动卡的结构化字段，为每张卡写一句 20-60 字的中文推荐理由：' +
-        '说明它为什么值得现在加入，可以引用时间、地点、报名进度、同路指数分数和 routeLabel 里的同向/偏离信息；' +
+      JSON.stringify({ intent: intent || '（用户未填写具体意图，按任务本身解释）', candidates }),
+      '你是校园任务平台的推荐解释助手。根据候选任务卡的结构化字段，为每张卡写一句 20-60 字的中文推荐理由：' +
+        '说明它为什么值得现在接取，可以引用截止时间、地点、接取进度、匹配指数分数和 routeLabel 里的顺路/偏离信息；' +
         '如果 intent 与某张卡在语义上相关（例如“准备期末”对应“自习/刷题”），可以点出这种关联，但不要编造卡片没有的事实，' +
-        '不要写联系方式，不要夸大，不要改变分数含义。只输出 JSON：{"reasons":[{"id":"卡片id","reason":"..."}]}，每张卡一条。',
+        '不要写联系方式，不要夸大，不要改变分数含义。只输出 JSON：{"reasons":[{"id":"任务id","reason":"..."}]}，每张卡一条。',
     );
     const byId = new Map(candidates.map((item) => [item.id, item]));
     const reasons = {};
@@ -426,11 +426,11 @@ export async function matchActions(ctx) {
   try {
     const { parsed, model } = await callModel(
       JSON.stringify({ need: text, candidates }),
-      '你是校园同行平台的配对助手，只负责把用户的一句需求对到已通过资格筛选的在架行动卡上。' +
-        `从 candidates 里选出语义最相关的最多 3 张卡，每张写一句 15-50 字中文理由，说明这张卡为什么能对上用户的需求；` +
-        '只能使用 candidates 里真实存在的 id，不得编造卡片；没有语义相关的卡就返回空数组，不要硬凑；' +
-        '不要给人打分或预测性格/兼容性，不要写联系方式，不要编造卡片里没有的事实，不要改变候选的资格与分数。' +
-        '只输出 JSON：{"matches":[{"id":"候选里的卡片id","reason":"..."}]}。',
+      '你是校园任务平台的配对助手，只负责把用户的一句需求对到已通过资格筛选的在架任务上。' +
+        `从 candidates 里选出语义最相关的最多 3 个任务，每个写一句 15-50 字中文理由，说明这个任务为什么能对上用户的需求；` +
+        '只能使用 candidates 里真实存在的 id，不得编造任务；没有语义相关的就返回空数组，不要硬凑；' +
+        '不要给人打分或预测性格/兼容性，不要写联系方式，不要编造任务里没有的事实，不要改变候选的资格与分数。' +
+        '只输出 JSON：{"matches":[{"id":"候选里的任务id","reason":"..."}]}。',
     );
 
     // 只接受候选集内的 id 并去重；编造 id 一律丢弃

@@ -76,10 +76,10 @@ describe('云端消息线程 threads', () => {
     expect(message).toContain('已加入');
   });
 
-  it('joinAction 遇到 404 时单独提示这张卡已不存在', async () => {
+  it('joinAction 遇到 404 时单独提示这个任务已不存在', async () => {
     vi.stubGlobal('fetch', async () => jsonResponse({ ok: false, error: { code: 'NOT_FOUND', message: 'gone' } }, 404));
 
-    await expect(joinAction('a1', '还在吗')).rejects.toThrow('这张卡已不存在');
+    await expect(joinAction('a1', '还在吗')).rejects.toThrow('这个任务已不存在');
   });
 
   it('listThread 无论服务端顺序如何都按时间升序返回', async () => {

@@ -51,10 +51,10 @@ function renderHome(onOpen = vi.fn(), onPublish = vi.fn()) {
 function submitIdea(text: string) {
   const input = screen.getByLabelText('一句话描述你想做的事');
   fireEvent.change(input, { target: { value: text } });
-  fireEvent.click(screen.getByRole('button', { name: /帮我找卡/ }));
+  fireEvent.click(screen.getByRole('button', { name: /帮我找任务/ }));
 }
 
-describe('首页一句话找卡', () => {
+describe('首页一句话找任务', () => {
   beforeEach(() => {
     matchActionsWithAI.mockReset();
   });
@@ -74,7 +74,7 @@ describe('首页一句话找卡', () => {
     submitIdea('想找人一起自习');
 
     expect(await screen.findByText('AI 配对 · deepseek-chat')).toBeTruthy();
-    expect(screen.getByText(/理由由模型生成，事实以卡片字段为准/)).toBeTruthy();
+    expect(screen.getByText(/理由由模型生成，事实以任务字段为准/)).toBeTruthy();
     expect(matchActionsWithAI).toHaveBeenCalledWith('想找人一起自习', undefined);
     expect(onPublish).not.toHaveBeenCalled();
 
@@ -91,8 +91,8 @@ describe('首页一句话找卡', () => {
 
     submitIdea('想找人一起看流星雨');
 
-    expect(await screen.findByText(/没有找到合适的卡/)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: /发起这次同路/ }));
+    expect(await screen.findByText(/没有找到合适/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /发布这个任务/ }));
     expect(onPublish).toHaveBeenCalledWith('想找人一起看流星雨');
   });
 
@@ -118,11 +118,11 @@ describe('首页一句话找卡', () => {
     submitIdea('找');
     expect(await screen.findByText(/至少 2 个字/)).toBeTruthy();
     expect(matchActionsWithAI).not.toHaveBeenCalled();
-    expect(screen.queryByRole('button', { name: /发起这次同路/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /发布这个任务/ })).toBeNull();
 
     submitIdea('想找人一起自习');
     await waitFor(() => expect(screen.getByText(/配对请求失败/)).toBeTruthy());
-    fireEvent.click(screen.getByRole('button', { name: /发起这次同路/ }));
+    fireEvent.click(screen.getByRole('button', { name: /发布这个任务/ }));
     expect(onPublish).toHaveBeenCalledWith('想找人一起自习');
   });
 });

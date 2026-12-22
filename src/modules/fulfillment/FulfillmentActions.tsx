@@ -72,7 +72,7 @@ export function FulfillmentActions({
     appendCredit(action.id, 'no-show');
     appendMessage(action.id, 'system', `爽约：${action.date} ${action.time} 的这次同路没有发生，信用分 ${CREDIT_RULES['no-show']}。仅本机记录。`);
     setPanel('none');
-    onToast('已记录爽约，信用分 -20；原型无法把行动卡标成「爽约」，这里只记信用事件');
+    onToast('已记录爽约，信用分 -20；原型无法把任务卡标成「爽约」，这里只记信用事件');
   }
 
   return (
@@ -124,7 +124,7 @@ export function FulfillmentActions({
         <div className="fl-confirm">
           <strong>确认取消这次同路？</strong>
           <p>{policy.reason}</p>
-          <p className="fl-note"><Info size={14} />没有服务端，取消不会通知发起人，行动卡只在本机记录。</p>
+          <p className="fl-note"><Info size={14} />没有服务端，取消不会通知发布人，任务卡只在本机记录。</p>
           <div className="fl-form-foot">
             <button type="button" className="button button-ghost" onClick={() => setPanel('none')}>再想想</button>
             <button type="button" className="button button-dark" onClick={confirmCancel}>确认取消{policy.penalty > 0 ? `（信用分 -${policy.penalty}）` : '（不扣分）'}</button>
@@ -136,7 +136,7 @@ export function FulfillmentActions({
         <div className="fl-confirm fl-confirm-risk">
           <strong>确认标记爽约？</strong>
           <p>爽约会扣 20 分信用分，且无法撤回。只有在对方确实没有到场时才使用。</p>
-          <p className="fl-note"><ShieldAlert size={14} />原型无法把行动卡改成「爽约」状态，只会记录一条信用事件和系统消息。</p>
+          <p className="fl-note"><ShieldAlert size={14} />原型无法把任务卡改成「爽约」状态，只会记录一条信用事件和系统消息。</p>
           <div className="fl-form-foot">
             <button type="button" className="button button-ghost" onClick={() => setPanel('none')}>取消操作</button>
             <button type="button" className="button button-dark" onClick={confirmNoShow}>确认爽约（信用分 -20）</button>

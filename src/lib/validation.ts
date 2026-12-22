@@ -83,7 +83,7 @@ export function sanitizeAction(raw: unknown): ActionItem | null {
   return {
     id,
     title,
-    description: cleanText(item.description, '发起人还没有补充说明，可以在申请前先问清楚。'),
+    description: cleanText(item.description, '发布人还没有补充说明，可以在接取前先问清楚。'),
     category,
     date: isDateString(item.date) ? item.date : tomorrow(),
     time: isTimeString(item.time) ? item.time : '16:30',

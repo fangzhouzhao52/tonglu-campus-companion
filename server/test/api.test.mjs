@@ -580,7 +580,7 @@ test('申请加入：participants + current 自动 + 系统消息', async () => 
   assert.equal(action.current, 2);
   assert.equal(join1.json.data.messages.length, 1);
   assert.equal(join1.json.data.messages[0].kind, 'system');
-  assert.equal(join1.json.data.messages[0].text, 'bob_campus 申请加入');
+  assert.equal(join1.json.data.messages[0].text, 'bob_campus 接取了任务');
 
   // 重复申请不重复写消息
   const again = await api(server.baseUrl, 'POST', '/api/actions/act_local_1/join', {
@@ -1378,7 +1378,7 @@ test('受限档报名需发起人确认：未确认不能交回执，确认后�
   const joined = await api(server.baseUrl, 'POST', `/api/actions/${card}/join`, { token: limited.token, body: { message: '我想参加' } });
   assert.equal(joined.status, 200);
   assert.equal(joined.json.data.action.participants[0].needsConfirm, true);
-  assert.ok(joined.json.data.messages.at(-1).text.includes('待发布者确认'));
+  assert.ok(joined.json.data.messages.at(-1).text.includes('待发布人确认'));
 
   // 越权：报名者自己不能确认自己
   const forbidden = await api(server.baseUrl, 'POST', `/api/actions/${card}/confirm`, {
@@ -1404,7 +1404,7 @@ test('受限档报名需发起人确认：未确认不能交回执，确认后�
   assert.equal(confirmed.json.data.approved, true);
   assert.equal(confirmed.json.data.action.participants[0].needsConfirm, false);
   assert.ok(confirmed.json.data.action.participants[0].confirmedAt);
-  assert.ok(confirmed.json.data.messages.at(-1).text.includes('发起人也确认了'));
+  assert.ok(confirmed.json.data.messages.at(-1).text.includes('发布人也确认了'));
 
   // 已确认的报名不能重复确认
   const again = await api(server.baseUrl, 'POST', `/api/actions/${card}/confirm`, {

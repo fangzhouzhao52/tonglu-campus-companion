@@ -96,8 +96,8 @@ export default function App() {
 
   useEffect(() => {
     if (view === 'detail' && selectedAction) document.title = `${selectedAction.title}｜同路`;
-    else if (view === 'publish') document.title = '发起一次同路｜同路';
-    else if (view === 'me') document.title = '我的同路｜同路';
+    else if (view === 'publish') document.title = '发布任务｜同路';
+    else if (view === 'me') document.title = '我的任务｜同路';
     else if (view === 'events') document.title = '行动局｜同路';
     else if (view === 'event') document.title = `${selectedEvent.name}｜同路行动局`;
     else if (view === 'inbox') document.title = '消息与信用｜同路';
@@ -210,13 +210,13 @@ export default function App() {
     const my = computeCredit(myEvents);
     const tier = creditTierKey(my);
     if (tier === 'frozen' || tier === 'limited') {
-      setToast('当前信用档位暂不能发布行动卡，先完成几次同路积累信用。');
+      setToast('当前信用档位暂不能发布任务，先完成几次任务积累信用。');
       return;
     }
     if (action.category === '兼职协作' && tier === 'new') {
       const completed = myEvents.some((event) => event.type === 'complete' && !event.reversedAt);
       if (!completed) {
-        setToast('新手期发布兼职卡需先完成 1 次同路，先去广场接一张卡吧。');
+        setToast('新手期发布兼职任务需先完成 1 次任务，先去任务广场接一个吧。');
         return;
       }
     }
@@ -224,10 +224,10 @@ export default function App() {
     goDetail(action.id);
     // 登录了云端就发布即同步：不让用户误以为“还要手动点一次立即同步别人才能看到”
     if (!getSession() || !getRemoteBase()) {
-      setToast('行动卡已发布，并保存在当前浏览器（登录云端后可同步到其他设备）');
+      setToast('任务已发布，并保存在当前浏览器（登录云端后可同步到其他设备）');
       return;
     }
-    setToast('行动卡已发布，正在同步到云端…');
+    setToast('任务已发布，正在同步到云端…');
     void syncNow()
       .then((result) => {
         if (result.needsReauth) {
@@ -238,7 +238,7 @@ export default function App() {
           setToast(`已保存在本机；${result.failed.length} 项同步失败，可到「数据与同步」重试`);
           return;
         }
-        setToast('行动卡已发布并同步到云端，其他设备也能看到');
+        setToast('任务已发布并同步到云端，其他设备也能看到');
       })
       .catch(() => {
         setToast('已保存在本机；云端同步失败，可到「数据与同步」重试');
@@ -247,7 +247,7 @@ export default function App() {
 
   const [cloudThreads, setCloudThreads] = useState<Record<string, { unread: number; latest?: ThreadMessage }>>({});
 
-  // 真实云端未读：只查自己发起/已申请的行动，别人发来的新消息计入未读
+  // 真实云端未读：只查自己发布/已接取的任务，别人发来的新消息计入未读
   useEffect(() => {
     let cancelled = false;
     async function loadUnread() {
@@ -282,24 +282,24 @@ export default function App() {
 
   async function saveJoinRequest(message: string) {
     const action = selectedAction;
-    const note = message.trim() || '我想一起参加，方便带上我吗？';
+    const note = message.trim() || '我想接取这个任务，方便的话请确认一下。';
     if (getSession() && getRemoteBase()) {
       try {
         await joinRemoteAction(action.id, note);
         setActions((current) => current.map((item) => item.id === action.id ? { ...item, joinStatus: 'requested', current: Math.min(item.total, item.current + 1) } : item));
         setJoinOpen(false);
-        setToast('申请已真实发送给发起人，可在消息线程里继续商量');
+        setToast('已接取任务并通知发布人，可在消息线程里继续商量');
         return;
       } catch (error) {
         setJoinOpen(false);
         setActions((current) => current.map((item) => item.id === action.id ? { ...item, joinStatus: 'requested' } : item));
-        setToast(`云端申请未成功：${error instanceof Error ? error.message : '请稍后再试'}。已保留本机意向，可先在「数据与同步」上传这张卡再申请`);
+        setToast(`云端接取未成功：${error instanceof Error ? error.message : '请稍后再试'}。已保留本机意向，可先在「数据与同步」上传这个任务再接取`);
         return;
       }
     }
     setActions((current) => current.map((item) => item.id === action.id ? { ...item, joinStatus: 'requested' } : item));
     setJoinOpen(false);
-    setToast('未登录云端：申请意向仅保存在本机，登录并同步后才能真实发送');
+    setToast('未登录云端：接取意向仅保存在本机，登录并同步后才能真实发送');
   }
 
   async function completeMeet(receipt: Receipt) {
@@ -355,12 +355,12 @@ export default function App() {
     setToast(confirmed ? '双方回执已在本机确认，信用事件已记录' : '回执已保存在本机，等待另一方确认；单方回执不加信用分');
   }
 
-  /** 发起人确认/婉拒受限档报名：必须走云端，本机无法代替服务端放行回执与加分。 */
+  /** 发布人确认/婉拒受限档接取：必须走云端，本机无法代替服务端放行回执与加分。 */
   async function confirmParticipantDecision(userId: string, approve: boolean) {
     const action = selectedAction;
     const session = getSession();
     if (!session || !getRemoteBase()) {
-      setToast('确认报名需要登录云端：报名名单与回执门禁都在服务端，本机点不了');
+      setToast('确认接取需要登录云端：接取名单与回执门禁都在服务端，本机点不了');
       return;
     }
     const name = action.participants?.find((item) => item.userId === userId)?.username ?? '对方';
@@ -372,7 +372,7 @@ export default function App() {
         participants,
         current: result.action.current ?? item.current,
       } : item));
-      setToast(approve ? `已确认 ${name} 参与，对方现在可以提交回执` : `已婉拒 ${name} 的报名，席位已释放`);
+      setToast(approve ? `已确认 ${name} 接取，对方现在可以提交回执` : `已婉拒 ${name} 的接取，席位已释放`);
     } catch (error) {
       setToast(`操作未成功：${error instanceof Error ? error.message : '请稍后重试'}`);
     }
@@ -385,12 +385,12 @@ export default function App() {
       report: note,
       receipt: action.receipt ? { ...action.receipt, note } : action.receipt,
     } : action));
-    setToast(note ? '同行战报已保存' : '战报已清空');
+    setToast(note ? '任务战报已保存' : '战报已清空');
   }
 
   function cancelJoin() {
     setActions((current) => current.map((action) => action.id === selectedAction.id ? { ...action, joinStatus: 'none', completed: false, completedAt: undefined, report: '', receipt: undefined, cancelledAt: undefined } : action));
-    setToast('已取消这次申请，行动卡已放回广场');
+    setToast('已放弃接取，任务已放回任务广场');
   }
 
   async function copyReport() {
@@ -398,7 +398,7 @@ export default function App() {
     const text = receiptText(selectedAction, selectedAction.receipt);
     try {
       await navigator.clipboard.writeText(text);
-      setToast('战报已复制，可以分享给同路的人');
+      setToast('战报已复制，可以分享给一起做任务的人');
     } catch {
       setToast('浏览器未允许复制，请手动选中战报文本');
     }
@@ -408,7 +408,7 @@ export default function App() {
     try {
       await navigator.clipboard.writeText(window.location.href);
       setCopied(true);
-      setToast('行动卡链接已复制');
+      setToast('任务链接已复制');
     } catch {
       setToast('浏览器未允许复制，请直接复制地址栏链接');
     }
@@ -425,7 +425,7 @@ export default function App() {
         {view === 'publish' && <PublishPage key={typeof publishInput === 'string' ? publishInput || 'blank' : publishInput.id} initialInput={publishInput} onCancel={goHome} onPublish={publishAction} />}
         {view === 'detail' && selectedAction && <DetailPage key={selectedAction.id} action={selectedAction} onBack={goHome} onJoin={() => setJoinOpen(true)} onCopy={copyLink} copied={copied} onComplete={completeMeet} onSaveReport={saveReport} onCancelJoin={cancelJoin} onCopyReport={copyReport} onPatch={(patch: Partial<ActionItem>) => patchAction(selectedAction.id, patch)} onReport={() => setReportTarget(selectedAction)} onMarkViolation={markViolation} onConfirmParticipant={confirmParticipantDecision} onToast={setToast} onReadThread={() => { markThreadRead(selectedAction.id); setCloudThreads((current) => ({ ...current, [selectedAction.id]: { ...(current[selectedAction.id] || { unread: 0 }), unread: 0 } })); }} />}
         {view === 'me' && <MePage actions={actions} unreadCount={unreadTotal} onOpen={goDetail} onHome={goHome} onPublish={() => goPublish()} onInbox={goInbox} onTrust={goTrust} onEvents={goEvents} onToast={setToast} />}
-        {view === 'inbox' && <InboxPage actions={actions} cloudThreads={Object.entries(cloudThreads).map(([id, value]) => ({ id, title: actions.find((item) => item.id === id)?.title || '同路行动', ...value }))} onOpen={goDetail} onBack={goMe} onHome={goHome} onPublish={() => goPublish()} onToast={setToast} />}
+        {view === 'inbox' && <InboxPage actions={actions} cloudThreads={Object.entries(cloudThreads).map(([id, value]) => ({ id, title: actions.find((item) => item.id === id)?.title || '任务', ...value }))} onOpen={goDetail} onBack={goMe} onHome={goHome} onPublish={() => goPublish()} onToast={setToast} />}
         {view === 'trust' && <TrustCenterPage onBack={goMe} onHome={goHome} onToast={setToast} />}
       {view === 'about' && <AboutPage onHome={goHome} onPublish={() => goPublish()} />}
         {view === 'events' && <EventsPage onOpenEvent={goEvent} onPublish={goPublish} onToast={setToast} />}

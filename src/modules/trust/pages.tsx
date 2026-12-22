@@ -115,7 +115,7 @@ export function TrustCenterPage({ onBack, onHome, onToast }: { onBack: () => voi
       <div className="trust-topbar">
         <button className="back-link" onClick={onBack}>
           <ArrowLeft size={17} />
-          返回我的同路
+          返回我的任务
         </button>
         <span className="trust-topbar-note">本地原型 · 数据只存在这台设备</span>
       </div>
@@ -183,7 +183,7 @@ export function TrustCenterPage({ onBack, onHome, onToast }: { onBack: () => voi
             <ShieldAlert size={22} />
             <div>
               <strong>还没有同校标记</strong>
-              <span>不认证也能浏览和发起同路，标记只是本机的一个演示状态。</span>
+              <span>不认证也能浏览和发布任务，标记只是本机的一个演示状态。</span>
             </div>
           </div>
         )}
@@ -251,7 +251,7 @@ export function TrustCenterPage({ onBack, onHome, onToast }: { onBack: () => voi
           </ul>
         ) : (
           <div className="trust-empty">
-            还没有举报记录。在行动卡里遇到风险内容时，可以使用举报入口。
+            还没有举报记录。在任务里遇到风险内容时，可以使用举报入口。
             <button type="button" className="button button-ghost" onClick={onHome}>去广场看看</button>
           </div>
         )}
@@ -280,7 +280,7 @@ export function TrustCenterPage({ onBack, onHome, onToast }: { onBack: () => voi
             ))}
           </ul>
         ) : (
-          <p className="trust-empty">名单是空的。被拉黑的对象不会出现在你的行动广场里。</p>
+          <p className="trust-empty">名单是空的。被拉黑的对象不会出现在你的任务广场里。</p>
         )}
       </section>
 
@@ -289,7 +289,7 @@ export function TrustCenterPage({ onBack, onHome, onToast }: { onBack: () => voi
           <span className="trust-card-index">04</span>
           <div>
             <h2>我的数据</h2>
-            <p>当前浏览器里共有 {dataKeyCount} 项以 tonglu- 开头的本地数据，包括行动卡、活动记录和这份信任设置。</p>
+            <p>当前浏览器里共有 {dataKeyCount} 项以 tonglu- 开头的本地数据，包括任务卡、活动记录和这份信任设置。</p>
           </div>
         </div>
         <div className="trust-data-actions">
@@ -362,18 +362,18 @@ const PRIVACY_SECTIONS: LegalSection[] = [
     title: '一、我们收集哪些信息',
     paragraphs: [
       '同路是纯前端原型：没有注册登录，也没有服务器数据库。你在页面里产生的信息只会写入当前浏览器的 localStorage。',
-      '具体包括：你填写并发布的行动卡（标题、说明、时间、地点文字、清单与步骤）、报名与取消状态、碰头完成状态与一句战报、活动局的检查点进度、同校认证标记（邀请码仅保留前 4 位用于展示）、举报记录与拉黑名单。',
+      '具体包括：你填写并发布的任务卡（标题、说明、时间、地点文字、清单与步骤）、接取与取消状态、完成回执与一句战报、活动局的检查点进度、同校认证标记（邀请码仅保留前 4 位用于展示）、举报记录与拉黑名单。',
     ],
     bullets: [
       '不收集：真实姓名、学号、身份证号、手机号、通讯录、短信、相册与麦克风权限数据。',
-      '不收集：精确实时位置轨迹。只有你在发布页主动选择地图点位并授权定位时，坐标才随行动卡保存在本机。',
+      '不收集：精确实时位置轨迹。只有你在发布页主动选择地图点位并授权定位时，坐标才随任务卡保存在本机。',
       '不收集：任何用于画像、广告或风控的标识符。',
     ],
   },
   {
     title: '二、存放位置与保留期',
     paragraphs: [
-      '所有数据存放在你当前设备、当前浏览器的 localStorage 中，键名以 tonglu- 开头（tonglu-actions-v1 行动卡、tonglu-event-run-v1:* 活动进度、tonglu-trust-v1 认证与举报设置）。',
+      '所有数据存放在你当前设备、当前浏览器的 localStorage 中，键名以 tonglu- 开头（tonglu-actions-v1 任务卡、tonglu-event-run-v1:* 活动进度、tonglu-trust-v1 认证与举报设置）。',
       '保留期由你决定：数据会一直留在本机，直到你在「我的数据」中删除、或在浏览器设置里清除站点数据。我们不做服务端备份，因此删除后无法恢复，也无法代为找回。',
       '浏览器无痕/隐私模式可能禁止写入，此时页面仍可浏览，但刷新后记录会丢失。',
     ],
@@ -381,7 +381,7 @@ const PRIVACY_SECTIONS: LegalSection[] = [
   {
     title: '三、不出境、不共享',
     paragraphs: [
-      '本原型没有服务端，因此不存在数据上传、跨境传输、数据共享或出售。我们不会把你的行动卡、举报内容提供给任何第三方、学校或家长。',
+      '本原型没有服务端，因此不存在数据上传、跨境传输、数据共享或出售。我们不会把你的任务卡、举报内容提供给任何第三方、学校或家长。',
       '如果未来接入后端，会在本政策中补充数据类型、处理目的、保存期限与删除方式，并重新取得你的同意。',
     ],
   },
@@ -466,7 +466,7 @@ const TERMS_SECTIONS: LegalSection[] = [
     title: '四、违规处置',
     paragraphs: [
       '发布前，页面会在本地对文本做一次关键词扫描，命中高危词时阻止发布，命中联系方式与金额要求时给出提示。该扫描只是辅助，不能替代人工判断。',
-      '你可以对任意行动卡提交举报、把发布者加入拉黑名单，被拉黑的内容不会再出现在你的列表里。',
+      '你可以对任意任务提交举报、把发布人加入拉黑名单，被拉黑的内容不会再出现在你的列表里。',
       '真实部署时，运营方可以按情节采取提醒、要求修改、下架内容、限制发布、移交相关部门等措施；涉嫌犯罪的，依法配合调查。',
     ],
   },

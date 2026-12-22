@@ -164,28 +164,28 @@ export function HomePage({
     ? ''
     : match.source === 'ai'
       ? match.matches.length
-        ? `AI 大模型（${match.model}）在规则筛过的在架卡里匹配到 ${match.matches.length} 张；理由由模型生成，事实以卡片字段为准。`
-        : `AI 大模型（${match.model}）在规则筛过的在架卡里没有找到合适的卡；可以换个说法再试，或直接发起一张。`
+        ? `AI 大模型（${match.model}）在规则筛过的在架任务里匹配到 ${match.matches.length} 个；理由由模型生成，事实以任务字段为准。`
+        : `AI 大模型（${match.model}）在规则筛过的在架任务里没有找到合适的；可以换个说法再试，或直接发布一个任务。`
       : match.source === 'unavailable'
         ? match.reason === 'NO_ELIGIBLE'
-          ? '当前没有符合资格的在架卡（非你发布、未满员、未结束、满足信用门槛）。'
+          ? '当前没有符合资格的在架任务（非你发布、未接满、未结束、满足信用门槛）。'
           : 'AI 暂不可用，以下是本地关键词与分类规则匹配的结果，未调用大模型。'
         : match.reason === 'TOO_SHORT'
           ? '先写一句你想做什么（至少 2 个字），例如：明天下课去补办校园卡。'
-          : '配对请求失败，请稍后再试，或直接发起这次同路。';
+          : '配对请求失败，请稍后再试，或直接发布这个任务。';
 
   return (
     <>
       <section className="hero page-shell">
         <div className="hero-copy">
-          <div className="eyebrow"><span /> 校园里的轻量同行</div>
-          <h1>知道，到做到。<br />只差一个<span>同路的人。</span></h1>
-          <p className="hero-description">行动卡，就是一件今天想完成的小事。<br />写清做什么、什么时候、在哪，再找刚好同路的人。</p>
+          <div className="eyebrow"><span /> 校园里的轻量任务</div>
+          <h1>知道，到做到。<br />发个任务，<span>等一个接取的人。</span></h1>
+          <p className="hero-description">任务卡，就是一件今天想完成的小事。<br />写清做什么、什么时候、在哪，发出去，等刚好顺路的人接取。</p>
           <div className="hero-start">
             <form className="quick-start hero-quick" onSubmit={findMatches}>
               <span className="quick-icon"><Sparkles size={20} /></span>
-              <input id="quick-idea" value={idea} onChange={(event) => setIdea(event.target.value)} placeholder="一句话说想做什么，先找现成的同路：明天下课去补办校园卡" aria-label="一句话描述你想做的事" />
-              <button className="button button-primary" type="submit" disabled={matchBusy}>{matchBusy ? '找卡中…' : '帮我找卡'}<Search size={16} /></button>
+              <input id="quick-idea" value={idea} onChange={(event) => setIdea(event.target.value)} placeholder="一句话说想做什么，先找能接取的任务：明天下课去补办校园卡" aria-label="一句话描述你想做的事" />
+              <button className="button button-primary" type="submit" disabled={matchBusy}>{matchBusy ? '找任务中…' : '帮我找任务'}<Search size={16} /></button>
             </form>
             {match && (
               <div className="hero-match" role="status" aria-live="polite">
@@ -196,7 +196,7 @@ export function HomePage({
                       ? `AI 配对 · ${match.model}`
                       : match.source === 'unavailable' && match.matches.length > 0
                         ? '本地规则匹配（非 AI）'
-                        : '一句话找卡'}
+                        : '一句话找任务'}
                   </span>
                   <button type="button" className="hero-match-close" onClick={() => setMatch(null)} aria-label="收起匹配结果"><X size={15} /></button>
                 </div>
@@ -209,7 +209,7 @@ export function HomePage({
                           <li key={item.id}>
                             <button type="button" className="hero-match-item" onClick={() => onOpen(item.id)}>
                               <span className="hero-match-title"><strong>{card?.title ?? item.title}</strong><ArrowUpRight size={15} /></span>
-                              {card && <span className="hero-match-meta">{card.category} · {formatDate(card.date)} {card.time} · {card.location} · {card.current}/{card.total} 人</span>}
+                              {card && <span className="hero-match-meta">{card.category} · {formatDate(card.date)} {card.time} · {card.location} · 已接取 {card.current}/{card.total}</span>}
                               <span className="hero-match-reason">{item.reason}</span>
                             </button>
                           </li>
@@ -218,21 +218,21 @@ export function HomePage({
                     </ul>
                     <div className="hero-match-foot-row">
                       <span className="hero-match-foot">{matchNote}</span>
-                      <button type="button" className="hero-match-publish" onClick={() => onPublish(match.query)}>都不合适？直接发起<ArrowRight size={14} /></button>
+                      <button type="button" className="hero-match-publish" onClick={() => onPublish(match.query)}>都不合适？直接发布<ArrowRight size={14} /></button>
                     </div>
                   </>
                 ) : (
                   <div className="hero-match-empty">
                     <p>{matchNote}</p>
                     {match.reason !== 'TOO_SHORT' && (
-                      <button type="button" className="button button-primary" onClick={() => onPublish(match.query)}>发起这次同路<ArrowRight size={16} /></button>
+                      <button type="button" className="button button-primary" onClick={() => onPublish(match.query)}>发布这个任务<ArrowRight size={16} /></button>
                     )}
                   </div>
                 )}
               </div>
             )}
             <div className="hero-start-foot">
-              <a className="text-link" href="#action-square">先看看谁在路上<ArrowRight size={16} /></a>
+              <a className="text-link" href="#action-square">先看看有哪些任务<ArrowRight size={16} /></a>
               <button type="button" className="hero-assist-toggle" onClick={() => setAssistOpen((open) => !open)} aria-expanded={assistOpen}>
                 <Sparkles size={14} />{assistOpen ? '收起小助手' : '不会写？让小助手帮你拆'}
               </button>
@@ -241,12 +241,12 @@ export function HomePage({
           </div>
           <div className="hero-proof">
             <div className="avatar-stack"><Avatar initials="林" small /><Avatar initials="周" small /><Avatar initials="陈" small /></div>
-            <span>把「改天再说」，变成「一起走吧」</span>
+            <span>把「改天再说」，变成「发个任务，一起完成」</span>
           </div>
         </div>
         <div className="hero-side">
-          <div className="route-poster" aria-label="同路行动路线示意图">
-            <div className="poster-top"><span>同路行动单</span><span>NO. 001</span></div>
+          <div className="route-poster" aria-label="同路任务路线示意图">
+            <div className="poster-top"><span>同路任务单</span><span>NO. 001</span></div>
             <div className="poster-title">今天，<br />一起把事办了。</div>
             <svg className="route-line" viewBox="0 0 430 210" fill="none" aria-hidden="true">
               <path d="M35 164C88 170 79 70 145 80C210 90 179 183 251 159C321 136 269 45 393 45" stroke="currentColor" strokeWidth="2.5" strokeDasharray="7 8" />
@@ -262,12 +262,12 @@ export function HomePage({
             <div className="route-label label-end"><Check size={16} /><div><strong>一起完成</strong><small>然后各自回到生活</small></div></div>
           </div>
           {routeAction && (
-            <button type="button" className="route-live" onClick={() => onOpen(routeAction.id)} aria-label={`查看正在出发的行动卡：${routeAction.title}`}>
+            <button type="button" className="route-live" onClick={() => onOpen(routeAction.id)} aria-label={`查看进行中的任务：${routeAction.title}`}>
               <span className="route-live-dot" aria-hidden="true" />
               <span className="route-live-text">
-                <small>正在出发 · {formatDate(routeAction.date)} {routeAction.time}</small>
+                <small>进行中 · {formatDate(routeAction.date)} {routeAction.time}</small>
                 <strong>{routeAction.title}</strong>
-                <span>{routeAction.location} · {routeAction.current}/{routeAction.total} 人</span>
+                <span>{routeAction.location} · 已接取 {routeAction.current}/{routeAction.total}</span>
               </span>
               <ArrowUpRight size={16} />
             </button>
@@ -277,10 +277,10 @@ export function HomePage({
 
       <section className="square page-shell" id="action-square">
         <div className="section-heading">
-          <div><div className="eyebrow"><span /> 行动广场</div><h2>此刻，谁和你同路？</h2></div>
-          <div className="square-count"><strong>{filtered.length.toString().padStart(2, '0')}</strong><span>张行动卡<br />正在等你翻开</span></div>
+          <div><div className="eyebrow"><span /> 任务广场</div><h2>此刻，有哪些任务等你接取？</h2></div>
+          <div className="square-count"><strong>{filtered.length.toString().padStart(2, '0')}</strong><span>个任务<br />正在等你接取</span></div>
         </div>
-        <div className="demo-notice"><Info size={16} /><span>广场含演示数据；登录云端后，你发布的卡片可跨设备同步。</span></div>
+        <div className="demo-notice"><Info size={16} /><span>广场含演示数据；登录云端后，你发布的任务可跨设备同步。</span></div>
         <div className="filter-bar">
           <div className="category-filters">
             {(['全部', ...categories.map((item) => item.name)] as const).map((item) => (
@@ -292,11 +292,11 @@ export function HomePage({
             <select value={sortBy} onChange={(e) => setSortBy(e.target.value as typeof sortBy)} aria-label="排序方式">
               <option value="latest">最新发布</option>
               <option value="index">同路指数优先</option>
-              <option value="progress">成团进度优先</option>
-              <option value="urgent">时间最紧迫</option>
+              <option value="progress">接取进度优先</option>
+              <option value="urgent">截止时间最近</option>
             </select>
           </div>
-          <label className="search-box"><Search size={18} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="搜目标或地点" aria-label="搜索行动卡" />{search && <button onClick={() => setSearch('')} aria-label="清空搜索" type="button"><X size={15} /></button>}</label>
+          <label className="search-box"><Search size={18} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="搜任务或地点" aria-label="搜索任务" />{search && <button onClick={() => setSearch('')} aria-label="清空搜索" type="button"><X size={15} /></button>}</label>
           {getRemoteBase() && (
             <button type="button" className="ai-reason-button" onClick={explainRecommendations} disabled={reasonBusy}>
               <Sparkles size={15} />{reasonBusy ? 'AI 解读中…' : 'AI 解读推荐'}
@@ -310,7 +310,7 @@ export function HomePage({
             {sorted.length ? (
               <div className="action-grid">{sorted.map((action) => <ActionCard key={action.id} action={action} onOpen={onOpen} reason={aiReasons[action.id]} />)}</div>
             ) : (
-              <div className="empty-state"><Search size={30} /><h3>还没找到这张行动卡</h3><p>换个关键词，或者成为第一个发起的人。</p><button className="button button-primary" onClick={() => onPublish(search)}>发起这次同路</button></div>
+              <div className="empty-state"><Search size={30} /><h3>还没找到这个任务</h3><p>换个关键词，或者成为第一个发布的人。</p><button className="button button-primary" onClick={() => onPublish(search)}>发布任务</button></div>
             )}
           </div>
         </div>
@@ -342,7 +342,7 @@ export function HomePage({
       <section className="nearby-teaser page-shell">
         <div className="nearby-teaser-text">
           <MapIcon size={19} />
-          <div><strong>附近顺路</strong><span>用当前位置算 20 分钟内能到的行动，默认不请求定位。</span></div>
+          <div><strong>附近顺路</strong><span>用当前位置算 20 分钟内能到的任务，默认不请求定位。</span></div>
         </div>
         <button type="button" className="text-link" onClick={() => setNearbyOpen((open) => !open)} aria-expanded={nearbyOpen}>
           {nearbyOpen ? '收起' : '展开看看'}<ArrowRight size={16} />

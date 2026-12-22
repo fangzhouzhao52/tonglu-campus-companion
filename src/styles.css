@@ -8276,3 +8276,115 @@ main > section:nth-of-type(4) {
     border-radius: 14px;
   }
 }
+
+/* —— 接单流程：接取后的任务清单与截止时间 —— */
+.task-board {
+  padding: 22px;
+  border: 1px solid #b7c98a;
+  border-radius: 18px;
+  background: linear-gradient(180deg, #f7faee 0%, #ffffff 70%);
+}
+
+.task-board .detail-section-title {
+  margin-bottom: 16px;
+}
+
+.task-deadline {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--paper);
+}
+
+.task-deadline svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--orange);
+}
+
+.task-deadline span {
+  display: block;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.task-deadline strong {
+  display: block;
+  margin-top: 2px;
+  color: var(--ink);
+  font-size: 15px;
+}
+
+.task-deadline p {
+  margin: 4px 0 0;
+  color: #839087;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.task-steps {
+  display: grid;
+  gap: 8px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.task-steps button {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  width: 100%;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--paper);
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.6;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 140ms ease, background 140ms ease, color 140ms ease;
+}
+
+.task-steps button svg {
+  flex: none;
+  margin-top: 1px;
+}
+
+.task-steps button:hover {
+  border-color: #b7c98a;
+}
+
+.task-steps button.checked {
+  border-color: #b7c98a;
+  background: #f4f8e6;
+  color: var(--ink);
+}
+
+.task-steps button.checked svg {
+  color: var(--orange-dark);
+}
+
+.task-progress {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 12px 0 0;
+  color: #7a8296;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.task-progress svg {
+  flex: none;
+}
+
+@media (max-width: 640px) {
+  .task-board {
+    padding: 16px;
+  }
+}

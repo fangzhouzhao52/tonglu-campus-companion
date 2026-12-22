@@ -39,7 +39,7 @@ describe('发布表单校验（RTL 主路径）', () => {
     const onPublish = vi.fn();
     render(<PublishPage initialInput="" onCancel={() => undefined} onPublish={onPublish} />);
 
-    fireEvent.click(screen.getByRole('button', { name: /发布到我的广场/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^发布任务$/ }));
 
     const alert = screen.getByRole('alert');
     expect(alert.textContent).toContain('至少写 4 个字');
@@ -51,7 +51,7 @@ describe('发布表单校验（RTL 主路径）', () => {
 
     const titleInput = screen.getByPlaceholderText(/周六下午/);
     fireEvent.change(titleInput, { target: { value: '周六下午一起去自习' } });
-    fireEvent.click(screen.getByRole('button', { name: /发布到我的广场/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^发布任务$/ }));
 
     const alert = screen.getByRole('alert');
     expect(alert.textContent).toContain('补充一句同行方式');

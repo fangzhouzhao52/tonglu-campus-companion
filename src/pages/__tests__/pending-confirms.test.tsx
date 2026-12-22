@@ -27,12 +27,12 @@ function makeAction(participants: Participant[]): ActionItem {
   };
 }
 
-describe('待确认报名卡片（RTL 主路径）', () => {
+describe('待确认接取卡片（RTL 主路径）', () => {
   afterEach(() => {
     cleanup();
   });
 
-  it('列出待确认报名者，确认与婉拒分别把审批结果回调给发起人', () => {
+  it('列出待确认接取者，确认与婉拒分别把审批结果回调给发布人', () => {
     const onConfirm = vi.fn();
     const action = makeAction([
       { userId: 'u1', username: '小周', at: '2026-12-20T10:00:00.000Z', needsConfirm: true },
@@ -40,16 +40,16 @@ describe('待确认报名卡片（RTL 主路径）', () => {
 
     render(<PendingConfirms action={action} onConfirm={onConfirm} />);
 
-    expect(screen.getByRole('heading', { name: /1 位报名者等你确认/ })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: /1 位接取者等你确认/ })).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: '确认参与' }));
+    fireEvent.click(screen.getByRole('button', { name: '确认接取' }));
     expect(onConfirm).toHaveBeenCalledWith('u1', true);
 
     fireEvent.click(screen.getByRole('button', { name: '婉拒' }));
     expect(onConfirm).toHaveBeenCalledWith('u1', false);
   });
 
-  it('没有待确认报名时不渲染确认卡片', () => {
+  it('没有待确认接取时不渲染确认卡片', () => {
     render(
       <PendingConfirms
         action={makeAction([
@@ -59,6 +59,6 @@ describe('待确认报名卡片（RTL 主路径）', () => {
       />,
     );
 
-    expect(screen.queryByRole('heading', { name: /位报名者等你确认/ })).toBeNull();
+    expect(screen.queryByRole('heading', { name: /位接取者等你确认/ })).toBeNull();
   });
 });

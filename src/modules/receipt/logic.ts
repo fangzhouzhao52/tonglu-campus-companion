@@ -11,20 +11,20 @@ export type ActionStatus =
   | 'expired';
 
 export const ACTION_STATUS_LABELS: Record<ActionStatus, string> = {
-  recruiting: '报名中',
-  full: '已约满',
-  checkin: '待签到',
+  recruiting: '待接取',
+  full: '进行中',
+  checkin: '进行中',
   ongoing: '进行中',
   confirm: '待确认',
-  closed: '已完结',
+  closed: '已完成',
   cancelled: '已取消',
-  expired: '已归档',
+  expired: '已结束',
 };
 
 export const RECEIPT_OUTCOME_LABELS: Record<ReceiptOutcome, string> = {
-  done: '完成了',
-  partial: '完成了一部分',
-  missed: '没成行',
+  done: '已完成',
+  partial: '部分完成',
+  missed: '未完成',
 };
 
 const HOUR = 60 * 60 * 1000;

@@ -161,7 +161,7 @@ export function describeRemoteError(error: unknown, base: string = getRemoteBase
       return `服务器上找不到这个接口（HTTP 404）。可能是服务端版本较旧，或地址末尾多了 /api。`;
     }
     if (error.status === 403) {
-      return '没有权限：只能修改自己发起的行动卡。';
+      return '没有权限：只能修改自己发布的任务。';
     }
     if (error.kind === 'auth') {
       return '登录状态已失效或账号口令不正确，请重新登录。';

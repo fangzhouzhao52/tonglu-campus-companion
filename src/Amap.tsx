@@ -418,7 +418,7 @@ export function ActionLocationMap({ name, point }: { name: string; point: MapPoi
           {mapOpen && <AmapCanvas point={point} />}
         </>
       ) : (
-        <div className="amap-config-notice"><Info size={16} /><p>这张行动卡已保存真实坐标。配置高德地图后可查看地图，仍可直接打开高德导航。</p></div>
+        <div className="amap-config-notice"><Info size={16} /><p>这个任务已保存真实坐标。配置高德地图后可查看地图，仍可直接打开高德导航。</p></div>
       )}
       <div className="action-location-map-footer">
         <span><MapPin size={15} />{point.address || `${point.lng.toFixed(6)}, ${point.lat.toFixed(6)}`}</span>

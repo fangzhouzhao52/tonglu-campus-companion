@@ -99,7 +99,7 @@ export function InboxPage({ actions, cloudThreads = [], onOpen, onBack, onHome, 
     setSchedule(action.id, { date: draftDate, time: draftTime, at: new Date().toISOString() });
     appendMessage(action.id, 'system', `改期：改为 ${draftDate} ${draftTime}。仅本机记录，不会通知任何人。`);
     setOpenForm('');
-    onToast('改期已记录在本机，行动卡上的原始时间不会自动变化');
+    onToast('改期已记录在本机，任务卡上的原始时间不会自动变化');
   }
 
   function cancelAction(item: { action: FulfillAction; date: string; time: string }) {
@@ -188,7 +188,7 @@ export function InboxPage({ actions, cloudThreads = [], onOpen, onBack, onHome, 
                       <p className="fl-item-meta">
                         {date} {time} · {action.location}
                       </p>
-                      {patched && <p className="fl-note"><Info size={14} />这条改期记录只在本机，行动卡上的原始时间不会变。</p>}
+                      {patched && <p className="fl-note"><Info size={14} />这条改期记录只在本机，任务卡上的原始时间不会变。</p>}
                     </div>
 
                     <div className="fl-action-buttons">
@@ -252,8 +252,8 @@ export function InboxPage({ actions, cloudThreads = [], onOpen, onBack, onHome, 
           ) : (
             <div className="fl-empty">
               <CalendarClock size={26} />
-              <h3>现在没有待处理的同路</h3>
-              <p>只有「未完成、并且开始时间还没到」的行动会出现在这里。到场由发起人与参与者双方回执确认，服务端据此记录信用分。</p>
+              <h3>现在没有待处理的任务</h3>
+              <p>只有「未完成、并且截止时间还没到」的任务会出现在这里。完成由发布人与接取者双方回执确认，服务端据此记录信用分。</p>
               <button type="button" className="button button-primary" onClick={onHome}>去广场看看</button>
             </div>
           )}
@@ -345,7 +345,7 @@ export function InboxPage({ actions, cloudThreads = [], onOpen, onBack, onHome, 
               <MessageSquare size={26} />
               <h3>还没有消息</h3>
               <p>还没有本机备注。改期、取消、爽约的本机记录会出现在这里；真实云端回复请查看上方「云端同行会话」。</p>
-              <button type="button" className="button button-ghost" onClick={onPublish}>发起一次同路</button>
+              <button type="button" className="button button-ghost" onClick={onPublish}>发布任务</button>
             </div>
           )}
         </div>
@@ -382,7 +382,7 @@ export function InboxPage({ actions, cloudThreads = [], onOpen, onBack, onHome, 
                 </li>
               ))}
             </ul>
-            <p className="fl-note"><Info size={14} />完成与按时加分必须由发起人和参与者双方回执确认；单方提交不计分。连续 3 次无违约自动记录 +2 修复奖励。</p>
+            <p className="fl-note"><Info size={14} />完成与按时加分必须由发布人和接取者双方回执确认；单方提交不计分。连续 3 次无违约自动记录 +2 修复奖励。</p>
           </div>
 
           <div className="fl-card">

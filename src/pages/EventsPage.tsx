@@ -80,7 +80,7 @@ export function EventsPage({ onOpenEvent, onPublish, onToast }: { onOpenEvent: (
           <p>从猫鼠游戏到校园寻迹，同一套安全、检查点和战报底座，适配不同人数、场地和强度。不是再做一个游戏，而是让活动更容易被组织、被完成、被记住。</p>
           <div className="hero-actions">
             <button className="button button-primary" onClick={() => onOpenEvent('cat-mouse')}><Flag size={18} />打开猫鼠游戏旗舰模板</button>
-            <a className="text-link" href="#action-square">先看行动卡<ArrowRight size={17} /></a>
+            <a className="text-link" href="#action-square">先看任务<ArrowRight size={17} /></a>
           </div>
         </div>
         <div className="events-poster" aria-label="行动局模板路线示意">
@@ -171,7 +171,7 @@ export function EventsPage({ onOpenEvent, onPublish, onToast }: { onOpenEvent: (
             ))}
           </div>
         ) : (
-          <p className="session-empty">还没有完结的场次。跑完一次行动局并确认安全收尾，战报会自动出现在这里，也会同步到「我的同路」。</p>
+          <p className="session-empty">还没有完结的场次。跑完一次行动局并确认安全收尾，战报会自动出现在这里，也会同步到「我的任务」。</p>
         )}
       </section>
 
@@ -218,7 +218,7 @@ export function TemplateModal({ template, onClose, onUse }: { template: EventTem
       <div className="template-modal-meta"><span><Timer size={15} />{template.duration}</span><span><UsersRound size={15} />{template.scale}</span><span><Zap size={15} />{template.intensity}</span></div>
       <div className="template-modal-list"><strong>适合场景</strong><p>{template.scenarios.join(' · ')}</p><strong>模板能力</strong><p>{template.highlights.join(' · ')}</p></div>
       <div className="modal-local-notice"><Info size={17} /><p>这是活动模板，不是真实活动。将自动带入说明、步骤与清单，生成 2—5 人本地试跑卡，不会创建群聊或发送通知。</p></div>
-      <button className="button button-primary modal-primary" onClick={onUse}>用这个模板发起行动卡<ArrowRight size={18} /></button>
+      <button className="button button-primary modal-primary" onClick={onUse}>用这个模板发布任务<ArrowRight size={18} /></button>
     </Modal>
   );
 }
@@ -403,8 +403,8 @@ export function EventDetailPage({ template, onBack, onPublish, onToast }: { temp
                     <span>{modeLabel(session?.mode ?? mode)}</span>
                   </div>
                   <p>“{session?.note || '不追求输赢，先把安全边界和队友照顾好。'}”</p>
-                  {session && <p className="event-report-saved"><Check size={14} />已存入最近场次 · {sessionDay(session.finishedAt)}，可在「行动局」和「我的同路」查看</p>}
-                  <div className="event-report-actions"><button className="button button-dark" onClick={copyReport}><Copy size={16} />复制行动战报</button><button className="button button-ghost" onClick={() => onPublish(`复盘：${template.name}`)}>发起复盘行动卡<ArrowRight size={16} /></button></div>
+                  {session && <p className="event-report-saved"><Check size={14} />已存入最近场次 · {sessionDay(session.finishedAt)}，可在「行动局」和「我的任务」查看</p>}
+                  <div className="event-report-actions"><button className="button button-dark" onClick={copyReport}><Copy size={16} />复制行动战报</button><button className="button button-ghost" onClick={() => onPublish(`复盘：${template.name}`)}>发布复盘任务<ArrowRight size={16} /></button></div>
                 </div>
               )}
             </section>
@@ -413,7 +413,7 @@ export function EventDetailPage({ template, onBack, onPublish, onToast }: { temp
 
         <aside className="event-aside">
           <button className="button button-primary event-back" onClick={() => onPublish(template)}><Plus size={16} />用模板发起小队试跑卡</button>
-          <div className="event-aside-card"><div className="eyebrow"><span />组织者</div><h3>组织者视角</h3><ul><li><Check size={14} />提前报备，明确负责人和值守分工</li><li><Check size={14} />报名时收集安全承诺与紧急联系人</li><li><Check size={14} />开局 10 分钟安全会，演示暂停手势</li></ul></div>
+          <div className="event-aside-card"><div className="eyebrow"><span />组织者</div><h3>组织者视角</h3><ul><li><Check size={14} />提前报备，明确负责人和值守分工</li><li><Check size={14} />接取时收集安全承诺与紧急联系人</li><li><Check size={14} />开局 10 分钟安全会，演示暂停手势</li></ul></div>
           <div className="event-aside-card event-boundary"><Info size={18} /><h3>演示边界</h3><p>本页展示活动模板与流程，不启用真实定位、不创建真实活动、不发送通知。真实活动需组织者报备并线下执行安全方案。</p></div>
           <button className="button button-ghost event-back" onClick={onBack}><ArrowLeft size={16} />回到模板库</button>
         </aside>
@@ -423,7 +423,7 @@ export function EventDetailPage({ template, onBack, onPublish, onToast }: { temp
 }
 
 /**
- * 发起人视角的待确认报名：信用受限档（40–59）报名后必须人工确认才能成行。
+ * 发布人视角的待确认接取：信用受限档（40–59）接取后必须人工确认才能成行。
  * 确认前对方提交回执会被服务端拒绝（403 NEEDS_HOST_CONFIRM），因此不确认就不会产生完成加分。
  */
 

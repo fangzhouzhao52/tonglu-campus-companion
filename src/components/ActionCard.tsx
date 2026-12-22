@@ -1,8 +1,8 @@
 /**
- * 卡片与卡片内的小部件：头像、分类图标、兼职/跑腿信息行、截止时间文案、行动卡本体。
+ * 任务卡与卡片内的小部件：头像、分类图标、兼职/跑腿信息行、截止时间文案、任务卡本体。
  *
  * 从 App.tsx 抽出来的纯展示组件，状态全部由调用方通过 props 传入。
- * ActionCard 里唯一一处读存储是「我发起的卡」要显示自己的信用档位，其余无副作用。
+ * ActionCard 里唯一一处读存储是「我发布的任务」要显示自己的信用档位，其余无副作用。
  */
 import {
   ArrowUpRight,
@@ -65,7 +65,11 @@ export function formatDeadline(dateStr: string, timeStr: string, now: Date = new
 
 export function ActionCard({ action, onOpen, reason }: { action: ActionItem; onOpen: (id: string) => void; reason?: string }) {
   const status = actionStatus(action);
-  const badge = action.joinStatus === 'host' && status !== 'closed' ? '我发起的' : statusLabel(action);
+  const badge = action.joinStatus === 'host' && status !== 'closed'
+    ? '我发布的'
+    : action.joinStatus === 'requested' && status !== 'closed'
+      ? '已接取'
+      : statusLabel(action);
   const index = tongluIndex(action);
   const myCredit = action.joinStatus === 'host' && action.userCreated
     ? computeCredit(loadFulfillment().events)
@@ -100,7 +104,7 @@ export function ActionCard({ action, onOpen, reason }: { action: ActionItem; onO
         <div className="card-progress-row">
           <div className="progress-seats">
             <span className="progress-bar"><i style={{ width: `${Math.round((action.current / action.total) * 100)}%` }} /></span>
-            <span>{action.current}/{action.total} · 还差 {seatsLeft} 人</span>
+            <span>已接取 {action.current}/{action.total}{seatsLeft > 0 ? ` · 还缺 ${seatsLeft} 人` : ''}</span>
           </div>
           <span className="progress-deadline">{formatDeadline(action.date, action.time)}</span>
         </div>
@@ -120,7 +124,7 @@ export function ActionCard({ action, onOpen, reason }: { action: ActionItem; onO
           {!index.expired && (
             <span
               className="tonglu-index"
-              title={`同路指数 ${index.score} = 成行度 ${index.parts[0]?.value ?? 0}（报名进度）× 60% + 时间合适度 ${index.parts[1]?.value ?? 0} × 40%。越高越值得现在加入。`}
+              title={`同路指数 ${index.score} = 成行度 ${index.parts[0]?.value ?? 0}（接取进度）× 60% + 时间合适度 ${index.parts[1]?.value ?? 0} × 40%。越高越值得现在接取。`}
             ><Gauge size={15} /><b>{index.score}</b><small>同路指数</small></span>
           )}
           <div className="people-count"><UsersRound size={16} />{action.current}/{action.total}</div>

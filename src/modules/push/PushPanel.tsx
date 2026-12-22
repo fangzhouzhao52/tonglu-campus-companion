@@ -122,7 +122,7 @@ export function PushPanel({ actions, onToast }: { actions: ActionItem[]; onToast
       <ul className="push-facts">
         <li>
           <ShieldCheck size={15} />
-          <span>推送里只有行动标题与提醒时间，不含聊天内容、地址和用户名；通知内容在锁屏上可见，介意的话可以不开。</span>
+          <span>推送里只有任务标题与提醒时间，不含聊天内容、地址和用户名；通知内容在锁屏上可见，介意的话可以不开。</span>
         </li>
         <li>
           <Server size={15} />

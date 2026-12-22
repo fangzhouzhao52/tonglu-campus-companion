@@ -25,7 +25,7 @@ function demoErrorText(error: unknown): string {
       return '登录状态已失效或账号口令不正确：请在下方「云端同步」重新登录，再回来生成示例卡。';
     }
     if (error.status === 409) {
-      return '服务器返回冲突（HTTP 409）：这张示例卡和已有数据撞了，请再点一次「生成两张示例行动卡」，会用新的时间戳重新生成。';
+      return '服务器返回冲突（HTTP 409）：这张示例卡和已有数据撞了，请再点一次「生成两张示例任务卡」，会用新的时间戳重新生成。';
     }
     if (error.kind === 'network') {
       return describeRemoteError(error);
@@ -172,7 +172,7 @@ export function DemoPanel({ onToast }: { onToast: (msg: string) => void }) {
       <header className="demo-head">
         <div className="demo-head-text">
           <span className="demo-eyebrow">评委演示</span>
-          <h2 id="demo-panel-title">示例行动卡</h2>
+          <h2 id="demo-panel-title">示例任务卡</h2>
           <p>
             这是给评委和演示用的示例数据：两张卡的标题与描述都标注了「示例」，但会真实写入你登录的自建服务器，
             同一账号在其他设备也能看到。服务器发版清零后，需要重新生成。
@@ -202,7 +202,7 @@ export function DemoPanel({ onToast }: { onToast: (msg: string) => void }) {
           disabled={!loggedIn || busy !== 'none'}
         >
           <Sparkles size={17} />
-          {busy === 'generate' ? '正在生成…' : '生成两张示例行动卡'}
+          {busy === 'generate' ? '正在生成…' : '生成两张示例任务卡'}
         </button>
         <button
           className="button button-ghost"

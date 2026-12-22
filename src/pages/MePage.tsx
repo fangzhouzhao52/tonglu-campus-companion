@@ -1,5 +1,5 @@
 /**
- * 我的页面：行动列表筛选、线下场次战报、账户信用入口、成长册与数据同步面板。
+ * 我的页面：我发布的 / 我接取的任务筛选、线下场次战报、账户信用入口、成长册与数据同步面板。
  * 从 App.tsx 抽出，列表数据与跳转回调由壳层通过 props 传入。
  */
 import { useState } from 'react';
@@ -22,7 +22,7 @@ import { SyncPanel } from '../modules/sync';
 import { PushPanel } from '../modules/push';
 import { DemoPanel } from '../modules/demo';
 import { GrowthPanel } from '../modules/growth';
-import { Avatar } from '../components/ActionCard';
+import { Avatar, formatDeadline } from '../components/ActionCard';
 import { InstallAppPanel } from '../components/InstallAppPanel';
 
 export function MePage({ actions, unreadCount, onOpen, onHome, onPublish, onInbox, onTrust, onEvents, onToast }: { actions: ActionItem[]; unreadCount: number; onOpen: (id: string) => void; onHome: () => void; onPublish: () => void; onInbox: () => void; onTrust: () => void; onEvents: () => void; onToast: (message: string) => void }) {
@@ -34,8 +34,8 @@ export function MePage({ actions, unreadCount, onOpen, onHome, onPublish, onInbo
   const doneCount = myActions.filter((action) => action.receipt && action.receipt.outcome !== 'missed').length;
   const tabs = [
     { key: 'all' as const, label: '全部', count: myActions.length },
-    { key: 'host' as const, label: '我发起的', count: hostCount },
-    { key: 'joined' as const, label: '我参与的', count: joinedCount },
+    { key: 'host' as const, label: '我发布的', count: hostCount },
+    { key: 'joined' as const, label: '我接取的', count: joinedCount },
     { key: 'done' as const, label: '已完成', count: doneCount },
   ];
   const visible = myActions
@@ -61,16 +61,16 @@ export function MePage({ actions, unreadCount, onOpen, onHome, onPublish, onInbo
       <div className="me-hero">
         <div className="me-identity">
           <Avatar initials="我" />
-          <div><span>我的同路</span><h1>我的同路</h1><p>把每一次出发，留在这条线上。</p></div>
+          <div><span>我的任务</span><h1>我的任务</h1><p>发布出去的、接取到的，都留在这条线上。</p></div>
         </div>
         <div className="me-stats">
-          <div><strong>{String(hostCount).padStart(2, '0')}</strong><span>我发起的</span></div>
-          <div><strong>{String(joinedCount).padStart(2, '0')}</strong><span>我参与的</span></div>
+          <div><strong>{String(hostCount).padStart(2, '0')}</strong><span>我发布的</span></div>
+          <div><strong>{String(joinedCount).padStart(2, '0')}</strong><span>我接取的</span></div>
           <div><strong>{String(doneCount).padStart(2, '0')}</strong><span>已完成</span></div>
         </div>
       </div>
-      <div className="zone-head"><div><h2>我的行动</h2></div></div>
-      <div className="me-tabs" role="group" aria-label="我的行动筛选">
+      <div className="zone-head"><div><h2>我的任务</h2></div></div>
+      <div className="me-tabs" role="group" aria-label="我的任务筛选">
         {tabs.map((item) => <button key={item.key} className={tab === item.key ? 'active' : ''} onClick={() => setTab(item.key)} aria-pressed={tab === item.key}>{item.label}<small>{item.count}</small></button>)}
       </div>
       {visible.length ? (
@@ -84,7 +84,7 @@ export function MePage({ actions, unreadCount, onOpen, onHome, onPublish, onInbo
                 <div className="my-action-main">
                   <div className="my-action-top"><span className={`my-status ${isDone ? 'done' : action.joinStatus === 'requested' ? 'joined' : 'host'}`}>{status}</span><span>{action.category}</span></div>
                   <h2>{action.title}</h2>
-                  <p>{action.location} · {action.receipt ? action.receipt.note || receiptHeadline(action.receipt) : action.joinStatus === 'requested' ? '已申请，等待线下碰头' : '等待同路的人申请'}</p>
+                  <p>{action.location} · {action.receipt ? action.receipt.note || receiptHeadline(action.receipt) : action.joinStatus === 'requested' ? `已接取 · ${formatDeadline(action.date, action.time)} · 任务清单 ${action.steps.length || 1} 步` : `等待有人接取 · ${formatDeadline(action.date, action.time)}`}</p>
                 </div>
                 <ArrowRight size={18} />
               </button>
@@ -92,7 +92,7 @@ export function MePage({ actions, unreadCount, onOpen, onHome, onPublish, onInbo
           })}
         </div>
       ) : (
-        <div className="my-empty"><Compass size={30} /><h2>这里还没有你的同路</h2><p>先去广场翻一张行动卡，或者发起自己的第一次同路。</p><div><button className="button button-primary" onClick={onHome}>去广场看看</button><button className="button button-ghost" onClick={onPublish}>发起一次同路</button></div></div>
+        <div className="my-empty"><Compass size={30} /><h2>这里还没有你的任务</h2><p>先去任务广场接取一个，或者发布自己的第一个任务。</p><div><button className="button button-primary" onClick={onHome}>去任务广场</button><button className="button button-ghost" onClick={onPublish}>发布任务</button></div></div>
       )}
       <section className="me-sessions" aria-label="我的行动局场次">
         <div className="me-sessions-head">

@@ -1,5 +1,5 @@
 /**
- * 发布页：一句话成卡预填、分类/兼职/跑腿表单、发布前校验与敏感词扫描、实时预览。
+ * 发布页：一句话成任务预填、分类/兼职/跑腿表单、发布前校验与敏感词扫描、实时预览。
  * 从 App.tsx 抽出，草稿状态只在本页内持有，发布结果通过 onPublish 交回壳层。
  */
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
@@ -83,11 +83,11 @@ function draftFromIdea(idea: string): Draft {
 function PublishPreview({ draft }: { draft: Draft }) {
   return (
     <div className={`publish-preview accent-${accentForCategory[draft.category]}`}>
-      <div className="preview-label"><span>行动卡预览</span><span>LIVE</span></div>
+      <div className="preview-label"><span>任务预览</span><span>LIVE</span></div>
       <div className="preview-paper">
-        <div className="action-card-head"><span className="category-badge"><CategoryIcon category={draft.category} />{draft.category}</span><span className="status-dot">还差 {draft.total - 1} 人</span></div>
-        <h3>{draft.title || '你还没写下这次的小目标'}</h3>
-        <p>{draft.description || '用一两句话告诉同路的人：要做什么、怎么同行，以及需不需要聊天。'}</p>
+        <div className="action-card-head"><span className="category-badge"><CategoryIcon category={draft.category} />{draft.category}</span><span className="status-dot">待接取 · 还缺 {draft.total - 1} 人</span></div>
+        <h3>{draft.title || '你还没写下这个任务的小目标'}</h3>
+        <p>{draft.description || '用一两句话告诉想接取的人：要做什么、怎么完成，以及需不需要聊天。'}</p>
         {draft.category === '兼职协作' && <JobFacts job={{ organization: draft.organization || '发布主体待填写', compensation: draft.compensation || '报酬标准待填写', settlement: draft.settlement || '结算方式待填写' }} />}
         {draft.category === '跑腿互助' && <ErrandFacts location={draft.location} dropName={draft.dropLocation} reward={draft.reward} />}
         <div className="card-tags"><span>{draft.mode}</span><span>{draft.category === '兼职协作' ? '无押金' : draft.category === '跑腿互助' ? '当面点清' : '新手友好'}</span></div>
@@ -245,7 +245,7 @@ export function PublishPage({ initialInput, onCancel, onPublish }: { initialInpu
       meetingPoint: draft.meetingPoint.trim(),
       current: 1,
       total: draft.total,
-      host: { name: '我', initials: '我', meta: '首次发起 · 本机演示身份' },
+      host: { name: '我', initials: '我', meta: '首次发布 · 本机演示身份' },
       mode: draft.mode,
       tags: isJob ? ['无押金', '不代付', '线下核实'] : isErrand ? ['当面点清', '报酬面结', '随时可取消'] : ['新手友好', '边界清晰'],
       steps: draft.steps.map((item) => item.trim()).filter(Boolean),
@@ -262,13 +262,13 @@ export function PublishPage({ initialInput, onCancel, onPublish }: { initialInpu
 
   return (
     <section className="publish-page page-shell">
-      <button className="back-link" onClick={onCancel}><ArrowLeft size={17} />返回行动广场</button>
+      <button className="back-link" onClick={onCancel}><ArrowLeft size={17} />返回任务广场</button>
       <div className="publish-heading">
-        <div><div className="eyebrow"><span /> 发起一次同路</div><h1>一张行动卡，一屏写完。</h1><p>必填只有五件事：做什么、说明白、什么时候、在哪碰头、几个人。步骤和清单已按模板生成，需要时再改。</p></div>
-        <span className="publish-demo-tag"><Info size={14} />交互原型 · 演示行动卡</span>
+        <div><div className="eyebrow"><span /> 发布任务</div><h1>一个任务，一屏写完。</h1><p>必填只有五件事：做什么、说明白、截止时间、在哪碰头、需要几个人。任务步骤和清单已按模板生成，需要时再改。</p></div>
+        <span className="publish-demo-tag"><Info size={14} />交互原型 · 演示任务</span>
       </div>
-      {template && <div className="demo-notice template-prefill-note"><Sparkles size={16} /><span>已带入「{template.name}」的说明、同行步骤和行前清单。大型活动先生成 2—5 人小队试跑卡，日期与碰头地点仍需你确认。</span></div>}
-      {aiPrefilled && <div className="demo-notice template-prefill-note"><Sparkles size={16} /><span>{ideaSource === 'ai' ? `一句话成卡：AI 大模型（${aiModel}）已把「${typeof initialInput === 'string' ? initialInput.trim().slice(0, 24) : ''}…」拆成卡片字段，请核对后再发布。` : `一句话成卡：已用本地语义解析把「${typeof initialInput === 'string' ? initialInput.trim().slice(0, 24) : ''}…」拆成卡片字段。识别不了的部分留在下面，由你确认修改。`}{aiPending ? ' 正在尝试 AI 大模型解析，失败会保留本地结果。' : ''}</span></div>}
+      {template && <div className="demo-notice template-prefill-note"><Sparkles size={16} /><span>已带入「{template.name}」的说明、任务步骤和准备清单。大型活动先生成 2—5 人小队试跑任务，日期与碰头地点仍需你确认。</span></div>}
+      {aiPrefilled && <div className="demo-notice template-prefill-note"><Sparkles size={16} /><span>{ideaSource === 'ai' ? `一句话成任务：AI 大模型（${aiModel}）已把「${typeof initialInput === 'string' ? initialInput.trim().slice(0, 24) : ''}…」拆成任务字段，请核对后再发布。` : `一句话成任务：已用本地语义解析把「${typeof initialInput === 'string' ? initialInput.trim().slice(0, 24) : ''}…」拆成任务字段。识别不了的部分留在下面，由你确认修改。`}{aiPending ? ' 正在尝试 AI 大模型解析，失败会保留本地结果。' : ''}</span></div>}
       <div className="publish-progress" aria-hidden="true">
         <span>一屏填写</span>
         <div className="publish-progress-bar"><i style={{ width: `${(filledCount / 5) * 100}%` }} /></div>
@@ -277,9 +277,9 @@ export function PublishPage({ initialInput, onCancel, onPublish }: { initialInpu
       <div className="publish-layout">
         <div className="form-paper">
           <div className="form-block">
-            <div className="form-step-heading"><span>01</span><div><h2>{isJob ? '这份兼职，需要一起做什么？' : isErrand ? '这次，想请哪位同学帮个忙？' : '这次，想一起做什么？'}</h2><p>{isJob ? '把工作、报酬和结算写清楚，再邀请同学申请。' : isErrand ? '取什么、送到哪、怎么谢，一件事一件事写清楚。' : '具体的小目标，比宽泛的“找搭子”更容易得到回应。'}</p></div></div>
-            <label className="field"><span>{isJob ? '兼职标题' : isErrand ? '跑腿标题' : '行动标题'} <b>必填</b></span><input value={draft.title} onChange={(event) => update('title', event.target.value)} placeholder={isJob ? '例如：校园书店周末整理兼职，3 小时' : isErrand ? '例如：帮我取快递，驿站送到宿舍楼下' : '例如：周六下午，一起去问清交换生材料'} maxLength={36} /><small>{draft.title.length}/36</small></label>
-            <div className="field"><span>选择一种同行方式</span><div className="category-chips">{categories.map((item) => { const Icon = item.icon; return <button type="button" key={item.name} className={draft.category === item.name ? 'selected' : ''} onClick={() => { update('category', item.name); update('mode', item.name === '学习成长' ? '一起学习' : item.name === '运动游戏' ? '互相提醒' : item.name === '安静陪伴' ? '安静陪伴' : item.name === '兼职协作' ? '兼职协作' : item.name === '跑腿互助' ? '帮个忙' : '一起办'); }} aria-pressed={draft.category === item.name}><Icon size={15} />{item.name}</button>; })}</div></div>
+            <div className="form-step-heading"><span>01</span><div><h2>{isJob ? '这份兼职，需要一起做什么？' : isErrand ? '这次，想请哪位同学帮个忙？' : '这次，想发布什么任务？'}</h2><p>{isJob ? '把工作、报酬和结算写清楚，再邀请同学接取。' : isErrand ? '取什么、送到哪、怎么谢，一件事一件事写清楚。' : '具体的任务清单，比宽泛的“找搭子”更容易被接取。'}</p></div></div>
+            <label className="field"><span>{isJob ? '兼职标题' : isErrand ? '跑腿标题' : '任务标题'} <b>必填</b></span><input value={draft.title} onChange={(event) => update('title', event.target.value)} placeholder={isJob ? '例如：校园书店周末整理兼职，3 小时' : isErrand ? '例如：帮我取快递，驿站送到宿舍楼下' : '例如：周六下午，一起去问清交换生材料'} maxLength={36} /><small>{draft.title.length}/36</small></label>
+            <div className="field"><span>选择一种任务类型</span><div className="category-chips">{categories.map((item) => { const Icon = item.icon; return <button type="button" key={item.name} className={draft.category === item.name ? 'selected' : ''} onClick={() => { update('category', item.name); update('mode', item.name === '学习成长' ? '一起学习' : item.name === '运动游戏' ? '互相提醒' : item.name === '安静陪伴' ? '安静陪伴' : item.name === '兼职协作' ? '兼职协作' : item.name === '跑腿互助' ? '帮个忙' : '一起办'); }} aria-pressed={draft.category === item.name}><Icon size={15} />{item.name}</button>; })}</div></div>
             {isJob && (
               <div className="job-publish-fields">
                 <div className="job-fields-heading"><Briefcase size={19} /><div><strong>兼职关键信息</strong><p>三项均需填写，不使用“面议”“事后结算”等模糊表述。</p></div></div>
@@ -294,11 +294,11 @@ export function PublishPage({ initialInput, onCancel, onPublish }: { initialInpu
           </div>
 
           <div className="form-block">
-            <div className="form-step-heading"><span>02</span><div><h2>{isJob ? '把排班与报到条件说清楚' : '把出发的条件说清楚'}</h2><p>明确的时间、地点和人数，都是降低不确定感的一部分。</p></div></div>
+            <div className="form-step-heading"><span>02</span><div><h2>{isJob ? '把排班与报到条件说清楚' : '把任务的截止时间和碰头点说清楚'}</h2><p>明确的截止时间、地点和人数，都是降低不确定感的一部分。</p></div></div>
             <div className="field-row publish-when">
               <label className="field"><span>日期 <b>必填</b></span><div className="input-with-icon"><CalendarDays size={18} /><input type="date" min={today} value={draft.date} onChange={(event) => update('date', event.target.value)} /></div></label>
-              <label className="field"><span>开始时间 <b>必填</b></span><div className="input-with-icon"><Clock3 size={18} /><input type="time" value={draft.time} onChange={(event) => update('time', event.target.value)} /></div></label>
-              <div className="field"><span>{isJob ? '需要几位参与者' : '需要几位同行者'}<small>含发起人</small></span><div className="number-stepper"><button type="button" onClick={() => update('total', Math.max(2, draft.total - 1))} disabled={draft.total <= 2} aria-label="减少人数"><Minus size={18} /></button><strong>{draft.total}<small>人</small></strong><button type="button" onClick={() => update('total', Math.min(5, draft.total + 1))} disabled={draft.total >= 5} aria-label="增加人数"><Plus size={18} /></button></div></div>
+              <label className="field"><span>截止时间 <b>必填</b></span><div className="input-with-icon"><Clock3 size={18} /><input type="time" value={draft.time} onChange={(event) => update('time', event.target.value)} /></div></label>
+              <div className="field"><span>需要几位接取者<small>含发布人</small></span><div className="number-stepper"><button type="button" onClick={() => update('total', Math.max(2, draft.total - 1))} disabled={draft.total <= 2} aria-label="减少人数"><Minus size={18} /></button><strong>{draft.total}<small>人</small></strong><button type="button" onClick={() => update('total', Math.min(5, draft.total + 1))} disabled={draft.total >= 5} aria-label="增加人数"><Plus size={18} /></button></div></div>
             </div>
             <Suspense fallback={<div className="lazy-picker-fallback" aria-hidden="true" />}>
               <LocationPicker value={draft.location} point={draft.locationPoint} isJob={isJob} labelText={isErrand ? '取货地点' : undefined} placeholderText={isErrand ? '搜索取货的地点（驿站、门店、食堂窗口等）' : undefined} onChange={(location, locationPoint) => { setDraft((current) => ({ ...current, location, locationPoint })); setError(''); }} />
@@ -314,12 +314,12 @@ export function PublishPage({ initialInput, onCancel, onPublish }: { initialInpu
               </div>
             )}
             <label className="field"><span>{isJob ? '具体报到位置' : isErrand ? '取货碰头位置' : '具体碰头位置'} <b>必填</b></span><input value={draft.meetingPoint} onChange={(event) => update('meetingPoint', event.target.value)} placeholder={isJob ? '例如：书店入口服务台，先与值班人员核对排班' : isErrand ? '例如：驿站门口碰面，出示取件码截图' : '例如：一楼大厅绿色导视旁，不靠私信临时猜位置'} /></label>
-            <label className="field"><span>参与信用门槛 <small>选填</small></span><div className="input-with-icon"><ShieldCheck size={18} /><select value={draft.minCredit ?? ''} onChange={(event) => update('minCredit', event.target.value === '' ? undefined : Number(event.target.value))} aria-label="设置申请者最低信用分"><option value="">不限（默认，新用户初始 60 分）</option><option value="70">仅限信用 ≥ 70（信用良好）</option><option value="90">仅限信用 ≥ 90（信用优秀）</option></select></div><small>降低临时放鸽子的风险；双方确认完成 +3、按时 +1，爽约 −20、临时取消 −10。</small></label>
+            <label className="field"><span>参与信用门槛 <small>选填</small></span><div className="input-with-icon"><ShieldCheck size={18} /><select value={draft.minCredit ?? ''} onChange={(event) => update('minCredit', event.target.value === '' ? undefined : Number(event.target.value))} aria-label="设置接取者最低信用分"><option value="">不限（默认，新用户初始 60 分）</option><option value="70">仅限信用 ≥ 70（信用良好）</option><option value="90">仅限信用 ≥ 90（信用优秀）</option></select></div><small>降低临时放鸽子的风险；双方确认完成 +3、按时 +1，爽约 −20、临时取消 −10。</small></label>
             <div className="safety-inline"><ShieldCheck size={22} /><div><strong>优先选择校园公共区域</strong><p>不公开宿舍门牌、精确实时位置等敏感信息。任何人都可以中途退出，不需要解释。</p></div></div>
           </div>
 
           <details className="publish-extra">
-            <summary><span>同行步骤与行前清单</span><small>{stepCount} 步{checklistCount ? ` · ${checklistCount} 项` : ''}，已按模板生成</small><ChevronDown size={17} /></summary>
+            <summary><span>任务步骤与准备清单</span><small>{stepCount} 步{checklistCount ? ` · ${checklistCount} 项` : ''}，已按模板生成</small><ChevronDown size={17} /></summary>
             {getRemoteBase() && (
               <div className="ai-enrich-row">
                 <button type="button" onClick={enrichWithAI} disabled={enrichBusy}><Sparkles size={14} />{enrichBusy ? 'AI 补全中…' : 'AI 补全空白步骤与清单'}</button>
@@ -327,17 +327,17 @@ export function PublishPage({ initialInput, onCancel, onPublish }: { initialInpu
               </div>
             )}
             <div className="publish-extra-body">
-              <div className="field"><span>同行步骤</span><div className="plan-fields">{draft.steps.map((item, index) => <label key={index}><span>{index + 1}</span><input value={item} onChange={(event) => { const nextSteps = [...draft.steps]; nextSteps[index] = event.target.value; update('steps', nextSteps); }} /></label>)}</div></div>
-              <label className="field"><span>行前清单 <small>选填，用逗号或换行分隔</small></span><textarea rows={3} value={draft.checklist} onChange={(event) => update('checklist', event.target.value)} placeholder={'校园卡，相关材料\n想问清楚的三个问题'} /></label>
+              <div className="field"><span>任务步骤</span><div className="plan-fields">{draft.steps.map((item, index) => <label key={index}><span>{index + 1}</span><input value={item} onChange={(event) => { const nextSteps = [...draft.steps]; nextSteps[index] = event.target.value; update('steps', nextSteps); }} /></label>)}</div></div>
+              <label className="field"><span>准备清单 <small>选填，用逗号或换行分隔</small></span><textarea rows={3} value={draft.checklist} onChange={(event) => update('checklist', event.target.value)} placeholder={'校园卡，相关材料\n想问清楚的三个问题'} /></label>
             </div>
           </details>
 
           {isJob && <label className="job-safety-confirm"><input type="checkbox" checked={draft.jobSafetyConfirmed} onChange={(event) => update('jobSafetyConfirmed', event.target.checked)} /><span><strong>我确认不向同学收费、收取押金或要求代付</strong><small>不发布刷单、传销、代办证件等高风险内容；报酬由发布主体按上述约定结算。</small></span></label>}
-          <div className="publish-agreement"><HeartHandshake size={25} /><div><strong>发布即认同「轻量同行约定」</strong><p>{isJob ? '如实填写主体、工作与结算信息；本原型不提供招聘审核、合同或支付服务，演示身份不代表真实认证。' : '尊重彼此的时间与边界；不发布向同学收费、代办或高风险内容；不将本原型中的演示身份当作真实认证。'}</p></div></div>
+          <div className="publish-agreement"><HeartHandshake size={25} /><div><strong>发布即认同「轻量任务约定」</strong><p>{isJob ? '如实填写主体、工作与结算信息；本原型不提供招聘审核、合同或支付服务，演示身份不代表真实认证。' : '尊重彼此的时间与边界；不发布向同学收费、代办或高风险内容；不将本原型中的演示身份当作真实认证。'}</p></div></div>
           {error && <div className="form-error" role="alert" tabIndex={-1} ref={errorRef}><Info size={17} />{error}</div>}
           <div className="form-actions">
             <span className="form-actions-hint">发布后仍可补充细节</span>
-            <button className="button button-primary" onClick={publish}><Send size={17} />发布到我的广场</button>
+            <button className="button button-primary" onClick={publish}><Send size={17} />发布任务</button>
           </div>
         </div>
         <PublishPreview draft={draft} />

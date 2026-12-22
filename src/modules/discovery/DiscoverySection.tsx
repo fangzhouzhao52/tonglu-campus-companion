@@ -214,7 +214,7 @@ export function DiscoverySection({
         )}
       </div>
 
-      <p className="discovery-lede">以你的真实定位为起点，用高德地图驾车路径规划算出行时长与距离，再按时长排出「20 分钟内可到」的行动卡。</p>
+      <p className="discovery-lede">以你的真实定位为起点，用高德地图驾车路径规划算出行时长与距离，再按时长排出「20 分钟内可到」的任务。</p>
 
       <div className="discovery-destination">
         <label className="discovery-select">
@@ -303,7 +303,7 @@ export function DiscoverySection({
         <div className="discovery-empty">
           <Route size={26} />
           <h3>还没有可算路的行动</h3>
-          <p>这些行动卡都没有标注坐标。发布行动时在高德地图上选定地点后，就能参与这里的顺路计算。</p>
+          <p>这些任务都没有标注坐标。发布任务时在高德地图上选定地点后，就能参与这里的顺路计算。</p>
         </div>
       )}
 

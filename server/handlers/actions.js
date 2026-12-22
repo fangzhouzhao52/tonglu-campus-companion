@@ -1,4 +1,4 @@
-/** 行动（卡片）列表 / 发布 / 修改 / 申请加入 */
+/** 任务（卡片）列表 / 发布 / 修改 / 接取 */
 import * as store from '../store.js';
 import { ApiError, truncate } from '../http.js';
 import { newId, nowIso } from '../ids.js';
@@ -192,23 +192,23 @@ export function createAction(ctx) {
   const fields = normalizeFields(input, 'all');
   fields.title = title;
 
-  // 分级权益：冻结/受限档位不能发布；新手期发兼职卡需先完成 1 次同路。
+  // 分级权益：冻结/受限档位不能发布；新手期发兼职任务需先完成 1 次任务。
   if (!existing) {
     const publisher = creditRecord(ctx.user.id);
     const publisherTier = creditTierOf(publisher.score);
     if (publisherTier === 'frozen' || publisherTier === 'limited') {
-      throw new ApiError(403, 'CREDIT_LIMITED', '当前信用档位暂不能发布行动卡');
+      throw new ApiError(403, 'CREDIT_LIMITED', '当前信用档位暂不能发布任务');
     }
     if (fields.category === '兼职协作' && publisherTier === 'new') {
       const completed = publisher.events.some((event) => event.type === 'complete' && !event.reversedAt);
-      if (!completed) throw new ApiError(403, 'NEED_COMPLETION', '新手期发布兼职卡需先完成 1 次同路');
+      if (!completed) throw new ApiError(403, 'NEED_COMPLETION', '新手期发布兼职任务需先完成 1 次任务');
     }
   }
 
   // 同 id 幂等：重复 POST 视为更新。但不允许改别人的卡。
   if (existing) {
     if (existing.ownerId !== ctx.user.id) {
-      throw new ApiError(403, 'FORBIDDEN', '该行动由其他用户发布，不能覆盖');
+      throw new ApiError(403, 'FORBIDDEN', '该任务由其他用户发布，不能覆盖');
     }
     Object.assign(existing, fields, { updatedAt: timestamp });
     syncCurrent(existing);
@@ -242,8 +242,8 @@ export function patchAction(ctx) {
   if (!patch) throw new ApiError(400, 'VALIDATION_ERROR', '缺少 patch 对象');
 
   const action = locate(ctx.params.id);
-  if (!action) throw new ApiError(404, 'NOT_FOUND', '行动不存在');
-  if (action.ownerId !== ctx.user.id) throw new ApiError(403, 'FORBIDDEN', '只有发布者可以修改该行动');
+  if (!action) throw new ApiError(404, 'NOT_FOUND', '任务不存在');
+  if (action.ownerId !== ctx.user.id) throw new ApiError(403, 'FORBIDDEN', '只有发布者可以修改该任务');
 
   const fields = normalizeFields(patch, 'patch');
   if (Object.hasOwn(patch, 'title') && !fields.title) {
@@ -260,18 +260,18 @@ export function patchAction(ctx) {
 }
 
 /**
- * 删除自己发布的行动卡：只有发布者可以删。
- * 已有人报名的卡被发起人删掉＝临时取消，记 host-cancel −15（无参与者不罚）。
- * 连带清理该卡的线程消息与推送提醒，避免留下指向不存在卡片的孤儿数据。
+ * 删除自己发布的任务：只有发布者可以删。
+ * 已有人接取的任务被发布人删掉＝临时取消，记 host-cancel −15（无参与者不罚）。
+ * 连带清理该任务的线程消息与推送提醒，避免留下指向不存在任务的孤儿数据。
  * 关联集合在 db 里可能不存在（老库 / 精简库），存在才清。
  */
 export function deleteAction(ctx) {
   const db = store.data();
   const index = db.actions.findIndex((action) => action.id === ctx.params.id);
-  if (index === -1) throw new ApiError(404, 'NOT_FOUND', '行动不存在');
+  if (index === -1) throw new ApiError(404, 'NOT_FOUND', '任务不存在');
 
   const action = db.actions[index];
-  if (action.ownerId !== ctx.user.id) throw new ApiError(403, 'FORBIDDEN', '只有发布者可以删除该行动');
+  if (action.ownerId !== ctx.user.id) throw new ApiError(403, 'FORBIDDEN', '只有发布者可以删除该任务');
 
   const creditEvent = action.completed ? null : recordHostCancel(action);
   db.actions.splice(index, 1);
@@ -301,16 +301,16 @@ function ensureThread(actionId) {
 
 export function submitReceipt(ctx) {
   const action = locate(ctx.params.id);
-  if (!action) throw new ApiError(404, 'NOT_FOUND', '行动不存在');
+  if (!action) throw new ApiError(404, 'NOT_FOUND', '任务不存在');
   const isHost = action.ownerId === ctx.user.id;
   const isGuest = Array.isArray(action.participants) && action.participants.some((item) => item.userId === ctx.user.id);
-  if (!isHost && !isGuest) throw new ApiError(403, 'NOT_PARTICIPANT', '只有发布者和已申请的参与者可以提交回执');
+  if (!isHost && !isGuest) throw new ApiError(403, 'NOT_PARTICIPANT', '只有发布者和已接取的参与者可以提交回执');
 
   const role = isHost ? 'host' : 'guest';
-  // 受限档（40–59）报名后需发起人人工确认；未确认前不能提交回执，也就拿不到完成加分。
+  // 受限档（40–59）接取后需发布人人工确认；未确认前不能提交回执，也就拿不到完成加分。
   const mine = Array.isArray(action.participants) ? action.participants.find((item) => item.userId === ctx.user.id) : undefined;
   if (!isHost && mine?.needsConfirm) {
-    throw new ApiError(403, 'NEEDS_HOST_CONFIRM', '你的信用档位需发起人确认后才能成行，暂不能提交回执');
+    throw new ApiError(403, 'NEEDS_HOST_CONFIRM', '你的信用档位需发布人确认后才能成行，暂不能提交回执');
   }
   if (!Array.isArray(action.receipts)) action.receipts = [];
   const existing = action.receipts.find((item) => item.userId === ctx.user.id);
@@ -348,10 +348,10 @@ export function submitReceipt(ctx) {
 
 export function joinAction(ctx) {
   const action = locate(ctx.params.id);
-  if (!action) throw new ApiError(404, 'NOT_FOUND', '行动不存在');
+  if (!action) throw new ApiError(404, 'NOT_FOUND', '任务不存在');
 
   if (action.ownerId === ctx.user.id) {
-    throw new ApiError(409, 'ALREADY_HOST', '你是该行动的发布者，无需申请加入');
+    throw new ApiError(409, 'ALREADY_HOST', '你是该任务的发布者，无需接取');
   }
 
   // 分级权益拦截：冻结仅可浏览；受限需发布者人工确认；新手/良好按跑腿报酬上限校验。
@@ -362,13 +362,13 @@ export function joinAction(ctx) {
     throw new ApiError(403, 'CREDIT_FROZEN', '信用分低于 40，账号已冻结，仅可浏览与申诉');
   }
   if (Number.isFinite(action.minCredit) && applicant.score < action.minCredit) {
-    throw new ApiError(403, 'MIN_CREDIT', `发起人要求信用 ≥ ${action.minCredit}，当前 ${applicant.score} 分`);
+    throw new ApiError(403, 'MIN_CREDIT', `发布人要求信用 ≥ ${action.minCredit}，当前 ${applicant.score} 分`);
   }
   if (action.category === ERRAND_CATEGORY) {
     const amount = rewardAmount(action.delivery?.reward);
     const cap = tier === 'good' ? 20 : tier === 'new' ? 10 : null;
     if (cap !== null && Number.isFinite(amount) && amount > cap) {
-      throw new ApiError(403, 'CREDIT_TIER_LIMIT', `当前信用档位只能接 ≤ ${cap} 元的跑腿卡`);
+      throw new ApiError(403, 'CREDIT_TIER_LIMIT', `当前信用档位只能接 ≤ ${cap} 元的跑腿任务`);
     }
   }
   if (tier === 'limited') {
@@ -380,7 +380,7 @@ export function joinAction(ctx) {
   const thread = ensureThread(action.id);
   const already = action.participants.find((item) => item.userId === ctx.user.id);
   if (already) {
-    // 重复申请不重复写系统消息，直接返回现状
+    // 重复接取不重复写系统消息，直接返回现状
     return { data: { action: present(action), messages: thread } };
   }
 
@@ -402,7 +402,7 @@ export function joinAction(ctx) {
     kind: 'system',
     authorId: ctx.user.id,
     authorName: ctx.user.username,
-    text: needsConfirm ? `${ctx.user.username} 申请加入（信用受限，待发布者确认）` : `${ctx.user.username} 申请加入`,
+    text: needsConfirm ? `${ctx.user.username} 接取了任务（信用受限，待发布人确认）` : `${ctx.user.username} 接取了任务`,
     at,
   };
   thread.push(message);
@@ -412,30 +412,30 @@ export function joinAction(ctx) {
 }
 
 /**
- * 发起人人工确认受限档（信用 40–59）的报名：
+ * 发布人人工确认受限档（信用 40–59）的接取：
  * - approve !== false：清掉 needsConfirm 并记 confirmedAt，之后对方才能提交回执计分；
- * - approve === false：把该报名者从参与者里移除（婉拒），席位释放。
- * 只有发布者能调用；没有待确认标记的报名者返回 409，避免重复确认刷消息。
+ * - approve === false：把该接取者从参与者里移除（婉拒），席位释放。
+ * 只有发布者能调用；没有待确认标记的接取者返回 409，避免重复确认刷消息。
  */
 export function confirmParticipant(ctx) {
   const action = locate(ctx.params.id);
-  if (!action) throw new ApiError(404, 'NOT_FOUND', '行动不存在');
-  if (action.ownerId !== ctx.user.id) throw new ApiError(403, 'FORBIDDEN', '只有发布者可以确认报名');
+  if (!action) throw new ApiError(404, 'NOT_FOUND', '任务不存在');
+  if (action.ownerId !== ctx.user.id) throw new ApiError(403, 'FORBIDDEN', '只有发布者可以确认接取');
 
   const userId = truncate(str(ctx.body.userId).trim(), 128);
   if (!userId) throw new ApiError(400, 'INVALID_USER_ID', 'userId 不能为空');
 
   const participants = Array.isArray(action.participants) ? action.participants : [];
   const index = participants.findIndex((item) => item.userId === userId);
-  if (index === -1) throw new ApiError(404, 'PARTICIPANT_NOT_FOUND', '这个人没有报名该行动');
+  if (index === -1) throw new ApiError(404, 'PARTICIPANT_NOT_FOUND', '这个人没有接取该任务');
   if (!participants[index].needsConfirm) {
-    throw new ApiError(409, 'NOT_PENDING', '该报名不需要人工确认');
+    throw new ApiError(409, 'NOT_PENDING', '这次接取不需要人工确认');
   }
 
   const approve = ctx.body.approve !== false;
   const at = nowIso();
   const thread = ensureThread(action.id);
-  const name = participants[index].username || '报名者';
+  const name = participants[index].username || '接取者';
 
   if (approve) {
     participants[index] = { ...participants[index], needsConfirm: false, confirmedAt: at };
@@ -452,7 +452,7 @@ export function confirmParticipant(ctx) {
     kind: 'system',
     authorId: ctx.user.id,
     authorName: ctx.user.username,
-    text: approve ? `发起人也确认了 ${name} 的参与（信用受限档需人工确认）` : `发起人未通过 ${name} 的报名`,
+    text: approve ? `发布人也确认了 ${name} 的接取（信用受限档需人工确认）` : `发布人未通过 ${name} 的接取`,
     at,
   });
   store.save();

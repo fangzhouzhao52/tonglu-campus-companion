@@ -1,5 +1,5 @@
 /**
- * 弹窗族：通用 Modal（含焦点陷阱与 Esc 关闭）、同行手册、申请加入、举报、完成回执。
+ * 弹窗族：通用 Modal（含焦点陷阱与 Esc 关闭）、同路手册、接取任务、举报、完成回执。
  *
  * 从 App.tsx 抽出来。Modal 是唯一有 DOM 副作用的组件（锁滚动、接管 Tab 焦点、
  * 卸载时把焦点还给原来的元素），其余弹窗都是受控表单，提交结果通过 props 回调交出去。
@@ -26,14 +26,14 @@ export function ReceiptModal({ action, role, checked, onClose, onSubmit }: { act
   const expected = meetCodeFor(action.id);
   const verified = role === 'host' || code === expected;
   const outcomes: { key: ReceiptOutcome; label: string; hint: string }[] = [
-    { key: 'done', label: '完成了', hint: '按计划把这件事办完' },
-    { key: 'partial', label: '完成一部分', hint: '有推进，可以下次继续' },
-    { key: 'missed', label: '没成行', hint: '如实记录，也算一次经验' },
+    { key: 'done', label: '已完成', hint: '按约定把这件事办完' },
+    { key: 'partial', label: '部分完成', hint: '有推进，可以下次继续' },
+    { key: 'missed', label: '未完成', hint: '如实记录，也算一次经验' },
   ];
 
   function submit() {
     if (!verified) {
-      setError('暗号不对，再和发起人核对一下。');
+      setError('暗号不对，再和发布人核对一下。');
       return;
     }
     onSubmit({ outcome, attendees, note, checklist: checked, role, source: role === 'host' ? 'manual' : 'meet' });
@@ -41,15 +41,15 @@ export function ReceiptModal({ action, role, checked, onClose, onSubmit }: { act
 
   return (
     <Modal onClose={onClose} label="提交完成回执">
-      <div className="meet-modal-heading"><span>COMPLETION RECEIPT</span><h2>{role === 'host' ? '活动结束，' : '碰一碰，'}<br />把这次同路记下来。</h2><p>回执记录到场人数、清单和一句话，它是战报与成长册的唯一依据。</p></div>
+      <div className="meet-modal-heading"><span>COMPLETION RECEIPT</span><h2>{role === 'host' ? '任务结束，' : '碰一碰，'}<br />把这次任务记下来。</h2><p>回执记录到场人数、清单和一句话，它是战报与成长册的唯一依据。</p></div>
       <div className="join-modal-action"><CategoryIcon category={action.category} size={20} /><div><strong>{action.title}</strong><span>{formatDate(action.date)} · {action.time} · {action.meetingPoint}</span></div></div>
       {role === 'guest' && (
         <>
           <label className="field"><span>4 位碰头暗号</span><input className="meet-code-input" value={code} onChange={(event) => { setCode(event.target.value.replace(/\D/g, '').slice(0, 4)); setError(''); }} inputMode="numeric" maxLength={4} placeholder="0000" /></label>
-          <p className="meet-demo-hint"><Info size={14} />演示提示：本次暗号为 <strong>{expected}</strong>，真实产品中由发起人线下告知。</p>
+          <p className="meet-demo-hint"><Info size={14} />演示提示：本次暗号为 <strong>{expected}</strong>，真实产品中由发布人线下告知。</p>
         </>
       )}
-      <div className="receipt-outcome" role="group" aria-label="这次同路的结果">
+      <div className="receipt-outcome" role="group" aria-label="这次任务的结果">
         {outcomes.map((item) => (
           <button key={item.key} type="button" className={outcome === item.key ? 'active' : ''} onClick={() => setOutcome(item.key)} aria-pressed={outcome === item.key}>
             <strong>{item.label}</strong><small>{item.hint}</small>
@@ -129,15 +129,15 @@ export function GuideModal({ onClose }: { onClose: () => void }) {
 export function JoinModal({ action, onClose, onSubmit }: { action: ActionItem; onClose: () => void; onSubmit: (message: string) => void }) {
   const isJob = action.category === '兼职协作';
   const cloudReady = Boolean(getSession() && getRemoteBase());
-  const [message, setMessage] = useState(isJob ? '你好，我已阅读工作内容、报酬和结算方式，想申请这次兼职。我会按时到，并希望先核实发布主体与具体安排。' : '你好，我也想完成这个小目标。时间会准时到，需要的话我可以先做准备。');
+  const [message, setMessage] = useState(isJob ? '你好，我已阅读工作内容、报酬和结算方式，想接取这份兼职。我会按时到，并希望先核实发布主体与具体安排。' : '你好，我想接取这个任务。时间会准时到，需要的话我可以先做准备。');
   return (
-    <Modal onClose={onClose} label={isJob ? '申请兼职协作' : '申请一起同路'}>
-      <div className="join-modal-heading"><span>{isJob ? 'CLEAR TERMS FIRST' : 'ONE SMALL STEP'}</span><h2>{isJob ? '先核对，再申请兼职' : '先打个简单的招呼'}</h2><p>{isJob ? '确认主体、报酬与结算方式，不缴纳任何费用或代付款。' : '不用证明自己有趣，说清楚为什么同路就好。'}</p></div>
+    <Modal onClose={onClose} label={isJob ? '接取兼职任务' : '接取任务'}>
+      <div className="join-modal-heading"><span>{isJob ? 'CLEAR TERMS FIRST' : 'ONE SMALL STEP'}</span><h2>{isJob ? '先核对，再接取兼职' : '先打个招呼，再接取任务'}</h2><p>{isJob ? '确认主体、报酬与结算方式，不缴纳任何费用或代付款。' : '不用证明自己有趣，说清楚你能怎么完成这个任务就好。'}</p></div>
       <div className="join-modal-action"><CategoryIcon category={action.category} size={20} /><div><strong>{action.title}</strong><span>{formatDate(action.date)} · {action.time}</span></div></div>
       {action.job && <div className="job-apply-details"><JobFacts job={action.job} /><p><ShieldAlert size={15} />主体未经平台认证；报酬不由本原型托管或结算。</p></div>}
-      <label className="field"><span>给发起人的话</span><textarea rows={4} value={message} onChange={(event) => setMessage(event.target.value)} maxLength={160} /><small>{message.length}/160</small></label>
-      <div className="modal-local-notice"><Info size={17} /><p>{cloudReady ? '申请会真实发送到自建服务器；提交后可在消息线程里继续和发起人商量。' : '当前未登录云端：提交只保存本机申请意向，不会真实发送给发起人。'}</p></div>
-      <button className="button button-primary modal-primary" disabled={!message.trim()} onClick={() => onSubmit(message.trim())}>{cloudReady ? (isJob ? '发送兼职申请' : '发送同路申请') : (isJob ? '保存兼职申请意向' : '保存申请意向')}<ArrowRight size={18} /></button>
+      <label className="field"><span>给发布人的话</span><textarea rows={4} value={message} onChange={(event) => setMessage(event.target.value)} maxLength={160} /><small>{message.length}/160</small></label>
+      <div className="modal-local-notice"><Info size={17} /><p>{cloudReady ? '接取会真实发送到自建服务器；提交后可在消息线程里继续和发布人商量。' : '当前未登录云端：提交只保存本机接取意向，不会真实发送给发布人。'}</p></div>
+      <button className="button button-primary modal-primary" disabled={!message.trim()} onClick={() => onSubmit(message.trim())}>{cloudReady ? (isJob ? '发送接取申请' : '发送接取申请') : (isJob ? '保存接取意向' : '保存接取意向')}<ArrowRight size={18} /></button>
     </Modal>
   );
 }
@@ -146,8 +146,8 @@ export function ReportModal({ action, onClose, onSubmit }: { action: ActionItem;
   const [reason, setReason] = useState<ReportReason>('harassment');
   const [detail, setDetail] = useState('');
   return (
-    <Modal onClose={onClose} label="举报这张行动卡">
-      <div className="modal-head"><h2>举报这张行动卡</h2><p>{action.title}</p><p>本机会留存一份记录；登录云端同步后，举报会同时提交到自建服务器。服务端目前没有人工审核流程，提交不等于会被处置。</p></div>
+    <Modal onClose={onClose} label="举报这个任务">
+      <div className="modal-head"><h2>举报这个任务</h2><p>{action.title}</p><p>本机会留存一份记录；登录云端同步后，举报会同时提交到自建服务器。服务端目前没有人工审核流程，提交不等于会被处置。</p></div>
       <div className="report-reasons" role="group" aria-label="举报原因">
         {(Object.keys(REPORT_REASON_LABELS) as ReportReason[]).map((key) => (
           <button key={key} type="button" className={reason === key ? 'active' : ''} onClick={() => setReason(key)} aria-pressed={reason === key}>{REPORT_REASON_LABELS[key]}</button>

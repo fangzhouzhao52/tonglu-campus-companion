@@ -15,7 +15,7 @@ import './about.css';
 const BOUNDARIES = [
   {
     title: '云端数据不是永久存储',
-    text: '平台每次发版都会重建产物目录，服务端保存的行动卡、线程、举报与推送订阅可能被清零。应用会在下次同步时用本机副本自动回传，也提供「导出云端备份 / 从备份恢复」作为兜底，但这只是补救手段，不等于不会丢；要长期保存，需要把服务端的 DATA_DIR 指向持久磁盘。',
+    text: '平台每次发版都会重建产物目录，服务端保存的任务、线程、举报与推送订阅可能被清零。应用会在下次同步时用本机副本自动回传，也提供「导出云端备份 / 从备份恢复」作为兜底，但这只是补救手段，不等于不会丢；要长期保存，需要把服务端的 DATA_DIR 指向持久磁盘。',
   },
   {
     title: '学校实名认证没有接入',
@@ -48,19 +48,19 @@ const STACK = [
 const DEMO_STEPS = [
   {
     title: '注册一个云端账号',
-    text: '在「我的同路 → 云端同步」里用任意用户名与口令注册。账号数据写入自建服务器，不是第三方登录；换成无痕窗口就能模拟第二位同学。',
+    text: '在「我的任务 → 云端同步」里用任意用户名与口令注册。账号数据写入自建服务器，不是第三方登录；换成无痕窗口就能模拟第二位同学。',
   },
   {
-    title: '发布一张卡并选点',
-    text: '写标题、选时间，用高德搜索或在地图上点出碰头地点后发布。确认卡片上出现的是真实路线时长与距离，而不是一行固定文案。',
+    title: '发布一个任务并选点',
+    text: '写标题、选截止时间，用高德搜索或在地图上点出碰头地点后发布。确认任务卡上出现的是真实路线时长与距离，而不是一行固定文案。',
   },
   {
-    title: '换个账号申请并对话',
-    text: '在广场打开同一张卡申请加入并留言，再回到第一个账号在卡片页的线程里回复。双方各发一条，刷新页面确认历史仍在。',
+    title: '换个账号接取并对话',
+    text: '在广场打开同一个任务接取并留言，再回到第一个账号在任务页的线程里回复。双方各发一条，刷新页面确认历史仍在。',
   },
   {
     title: '开启关页提醒',
-    text: '回到「我的同路」打开关页提醒，把卡片时间设在 30 分钟以内，然后完全关闭页面，等系统通知栏把这一条推回来。',
+    text: '回到「我的任务」打开关页提醒，把任务时间设在 30 分钟以内，然后完全关闭页面，等系统通知栏把这一条推回来。',
   },
 ];
 
@@ -142,16 +142,16 @@ export function AboutPage({ onHome, onPublish }: { onHome: () => void; onPublish
               <MessagesSquare size={18} />
               <span>站内消息</span>
             </div>
-            <h3>申请加入后，在服务端线程里对话</h3>
+            <h3>接取任务后，在服务端线程里对话</h3>
             <p>
-              申请不是本地开关：它走 POST /api/actions/:id/join；对话走 /api/threads/:actionId，消息写入自建服务器
+              接取不是本地开关：它走 POST /api/actions/:id/join；对话走 /api/threads/:actionId，消息写入自建服务器
               store 的 threads，刷新页面、换标签页、换设备重新登录都会拉回同一份历史。
             </p>
-            <p>消息只对参与这张卡的人可见，不进通知内容，也不经过任何第三方即时通讯服务。</p>
+            <p>消息只对这个任务的发布人与接取者可见，不进通知内容，也不经过任何第三方即时通讯服务。</p>
             <div className="about-verify">
               <strong>怎么验证</strong>
               <p>
-                两个浏览器（或一个普通窗口加一个无痕窗口）注册两个账号：A 发卡，B 申请并留言，A 打开同一张卡在线程里回复；
+                两个浏览器（或一个普通窗口加一个无痕窗口）注册两个账号：A 发布任务，B 接取并留言，A 打开同一个任务在线程里回复；
                 B 刷新后仍能看到。清空本机存储再登录，消息还在，因为它不在 localStorage 里。
               </p>
             </div>
@@ -164,10 +164,10 @@ export function AboutPage({ onHome, onPublish }: { onHome: () => void; onPublish
             </div>
             <h3>页面关掉，服务器在开始前 30 分钟叫你</h3>
             <p>
-              开启关页提醒后，前端把行动时间与 PushSubscription 上报到服务器；server/push.js 定时扫描，
+              开启关页提醒后，前端把任务时间与 PushSubscription 上报到服务器；server/push.js 定时扫描，
               在开始前 30 分钟（REMINDER_LEAD_MS）用 VAPID 发送通知。它不依赖页面常驻，也不需要保持标签页在前台。
             </p>
-            <p>推送里只有行动标题与提醒时间，不含聊天内容、地址与用户名，锁屏上可见的也只有这些。</p>
+            <p>推送里只有任务标题与提醒时间，不含聊天内容、地址与用户名，锁屏上可见的也只有这些。</p>
             <div className="about-verify">
               <strong>怎么验证</strong>
               <p>
@@ -208,7 +208,7 @@ export function AboutPage({ onHome, onPublish }: { onHome: () => void; onPublish
             </div>
             <h3>零外部依赖的 Node 20 服务</h3>
             <p>
-              server/ 目录只用 node: 内置模块，提供用户名口令注册与令牌鉴权、行动卡读写、申请与线程、举报接收、
+              server/ 目录只用 node: 内置模块，提供用户名口令注册与令牌鉴权、任务读写、接取与线程、举报接收、
               VAPID Web Push，以及带 x-export-key 的整库导出 / 恢复接口。
             </p>
           </article>
@@ -274,7 +274,7 @@ export function AboutPage({ onHome, onPublish }: { onHome: () => void; onPublish
             </li>
             <li>
               <strong>完整正文在站内</strong>
-              隐私政策与服务条款的全文在「我的同路 → 信任与合规」里，包含数据范围、保留期、第三方 SDK 与用户权利。
+              隐私政策与服务条款的全文在「我的任务 → 信任与合规」里，包含数据范围、保留期、第三方 SDK 与用户权利。
               本页只做摘要，请到那里查看原文。
             </li>
           </ul>
@@ -335,7 +335,7 @@ export function AboutPage({ onHome, onPublish }: { onHome: () => void; onPublish
           回到首页
         </button>
         <button className="button button-primary" onClick={onPublish}>
-          发起一次同路
+          发布一个任务
           <ArrowRight size={17} />
         </button>
       </div>

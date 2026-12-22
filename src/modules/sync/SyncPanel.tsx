@@ -173,7 +173,7 @@ export function SyncPanel({ onToast }: { onToast: (msg: string) => void }) {
       const info = await health();
       setProbe({
         tone: 'ok',
-        text: `连接成功：服务版本 ${info.version}，实例 ${info.instanceId || '未提供'}，当前 ${info.users} 个账号、${info.actions} 张行动卡，服务器时间 ${formatDateTime(info.time)}。`,
+        text: `连接成功：服务版本 ${info.version}，实例 ${info.instanceId || '未提供'}，当前 ${info.users} 个账号、${info.actions} 个任务，服务器时间 ${formatDateTime(info.time)}。`,
       });
       onToast('云端连接正常');
     } catch (err) {
@@ -197,7 +197,7 @@ export function SyncPanel({ onToast }: { onToast: (msg: string) => void }) {
     }
     if (result.recovered) {
       const count = result.restoredCount ?? 0;
-      const text = `检测到服务器数据被重置，已从本机副本回传 ${count} 张行动卡`;
+      const text = `检测到服务器数据被重置，已从本机副本回传 ${count} 个任务`;
       setRecoveryNote(text);
       onToast(text);
       return;
@@ -241,7 +241,7 @@ export function SyncPanel({ onToast }: { onToast: (msg: string) => void }) {
       URL.revokeObjectURL(url);
       setBackupNotice({
         tone: 'ok',
-        text: `已导出 ${snapshot.actions.length} 张行动卡、${snapshot.reports.length} 条举报记录（导出时间 ${formatDateTime(snapshot.exportedAt)}），文件名为 tonglu-cloud-backup-${dateStamp()}.json。`,
+        text: `已导出 ${snapshot.actions.length} 个任务、${snapshot.reports.length} 条举报记录（导出时间 ${formatDateTime(snapshot.exportedAt)}），文件名为 tonglu-cloud-backup-${dateStamp()}.json。`,
       });
       onToast('云端备份已导出，请另存到本机或网盘');
     } catch (err) {
@@ -283,9 +283,9 @@ export function SyncPanel({ onToast }: { onToast: (msg: string) => void }) {
       const restored = restoredActionCount(result) || pendingRestore.payload.actions.length;
       setBackupNotice({
         tone: 'ok',
-        text: `已把 ${restored} 张行动卡合并写回服务器（来源文件 ${pendingRestore.name}）。正在拉取一次同步确认。`,
+        text: `已把 ${restored} 个任务合并写回服务器（来源文件 ${pendingRestore.name}）。正在拉取一次同步确认。`,
       });
-      onToast(`备份已恢复：${restored} 张行动卡`);
+      onToast(`备份已恢复：${restored} 个任务`);
       setPendingRestore(null);
       await handleSync();
     } catch (err) {
@@ -301,7 +301,7 @@ export function SyncPanel({ onToast }: { onToast: (msg: string) => void }) {
         <div className="sync-head-text">
           <span className="sync-eyebrow">可选功能</span>
           <h2 id="sync-panel-title">账号与云端同步</h2>
-          <p>默认只写本机。用手机、邮箱、原用户名或第三方演示授权登录后，行动卡会同时保存在本机与这台服务器；断网时照旧用本机数据。</p>
+          <p>默认只写本机。用手机、邮箱、原用户名或第三方演示授权登录后，任务卡会同时保存在本机与这台服务器；断网时照旧用本机数据。</p>
         </div>
         <span className={`sync-status sync-status-${status}`}>{STATUS_LABEL[status]}</span>
       </header>
@@ -310,7 +310,7 @@ export function SyncPanel({ onToast }: { onToast: (msg: string) => void }) {
         <div className="sync-alert sync-alert-reauth" role="alert">
           <strong>服务器数据被重置，原账号已不存在</strong>
           <p>
-            请用原方式重新登录或注册（原用户名账号请保持用户名不变），本机 {pendingMineCount} 张卡片会自动回传。本机行动卡一张都没删，重新注册不会丢数据。
+            请用原方式重新登录或注册（原用户名账号请保持用户名不变），本机 {pendingMineCount} 张卡片会自动回传。本机任务一个都没删，重新注册不会丢数据。
           </p>
         </div>
       )}
@@ -557,7 +557,7 @@ export function SyncPanel({ onToast }: { onToast: (msg: string) => void }) {
             </div>
             <div>
               <dt>待上传</dt>
-              <dd>{pendingCount} 张行动卡</dd>
+              <dd>{pendingCount} 个任务</dd>
             </div>
           </dl>
           <div className="sync-actions">
@@ -571,7 +571,7 @@ export function SyncPanel({ onToast }: { onToast: (msg: string) => void }) {
             </button>
           </div>
           <p className="sync-note">
-            服务器所在平台每次发版都会重建产物目录，云端数据可能被清零。应用会在每次同步时自动用本机副本回传恢复，但长期保存仍需要把服务端的 DATA_DIR 指向持久磁盘。换设备用同一账号登录可看到同一批行动卡；退出登录后仍可离线使用本机数据。
+            服务器所在平台每次发版都会重建产物目录，云端数据可能被清零。应用会在每次同步时自动用本机副本回传恢复，但长期保存仍需要把服务端的 DATA_DIR 指向持久磁盘。换设备用同一账号登录可看到同一批任务；退出登录后仍可离线使用本机数据。
           </p>
         </div>
       )}
@@ -627,7 +627,7 @@ export function SyncPanel({ onToast }: { onToast: (msg: string) => void }) {
         {pendingRestore && (
           <div className="sync-confirm" role="alert">
             <p>
-              将把「{pendingRestore.name}」里的 {pendingRestore.payload.actions.length} 张行动卡合并写回服务器（同 id 覆盖，不删除服务器已有数据）。确认继续？
+              将把「{pendingRestore.name}」里的 {pendingRestore.payload.actions.length} 个任务合并写回服务器（同 id 覆盖，不删除服务器已有数据）。确认继续？
             </p>
             <div className="sync-actions">
               <button className="button button-primary" type="button" onClick={() => void handleConfirmRestore()} disabled={backupBusy}>

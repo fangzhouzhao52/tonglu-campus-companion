@@ -34,12 +34,14 @@ function at(iso: string) {
 }
 
 describe('actionStatus', () => {
-  it('提前报名中，人数满了显示已约满', () => {
+  it('提前是待接取，人数满了进入进行中', () => {
     expect(actionStatus(base, at('2026-12-14T09:00:00'))).toBe('recruiting');
     expect(actionStatus({ ...base, current: 3 }, at('2026-12-14T09:00:00'))).toBe('full');
+    expect(statusLabel(base, at('2026-12-14T09:00:00'))).toBe('待接取');
+    expect(statusLabel({ ...base, current: 3 }, at('2026-12-14T09:00:00'))).toBe('进行中');
   });
 
-  it('开始前两小时进入待签到', () => {
+  it('开始前两小时进入待执行（进行中）', () => {
     expect(actionStatus(base, at('2026-12-14T12:40:00'))).toBe('checkin');
   });
 
@@ -56,8 +58,12 @@ describe('actionStatus', () => {
   });
 
   it('完结文案跟随回执结果', () => {
+    const done = createReceipt({ outcome: 'done', attendees: 3, note: '', role: 'host', source: 'manual' }, 3);
     const partial = createReceipt({ outcome: 'partial', attendees: 2, note: '', role: 'host', source: 'manual' }, 3);
-    expect(statusLabel({ ...base, receipt: partial })).toBe('完成了一部分');
+    const missed = createReceipt({ outcome: 'missed', attendees: 1, note: '', role: 'host', source: 'manual' }, 3);
+    expect(statusLabel({ ...base, receipt: done })).toBe('已完成');
+    expect(statusLabel({ ...base, receipt: partial })).toBe('部分完成');
+    expect(statusLabel({ ...base, receipt: missed })).toBe('未完成');
   });
 });
 

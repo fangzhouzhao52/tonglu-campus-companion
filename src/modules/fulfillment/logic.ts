@@ -44,7 +44,7 @@ export const CREDIT_RULE_LABELS: Record<CreditEventType, string> = {
   'streak-repair': '连续 3 次无违约修复奖励',
   'late-cancel': '临时取消（距开始不足 2 小时）',
   'no-show': '爽约（没有到场）',
-  'host-cancel': '发起人取消已有参与者的卡',
+  'host-cancel': '发布人取消已有人接取的任务',
   'errand-delivery': '跑腿未按约送达',
   'errand-payment': '临时加价或拖欠报酬',
   'report-verified': '举报核实成立',
