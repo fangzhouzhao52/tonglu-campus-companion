@@ -82,6 +82,8 @@ const ROUTES = [
   { method: 'POST', path: '/api/auth/oauth', handler: authHandlers.oauth },
   // 一句话成卡的 AI 解析：无需登录（首页预填），但有 IP 限流；未配置模型时明确返回 unavailable
   { method: 'POST', path: '/api/ai/parse-action', handler: aiHandlers.parseAction },
+  // 一句话找卡：规则先筛资格与排序，AI 只在候选里做语义配对并写理由；带 token 时按本人信用筛
+  { method: 'POST', path: '/api/ai/match', handler: aiHandlers.matchActions },
   // AI 推荐理由（只解释不改变排序）与发布补全（步骤/清单），均为用户主动触发 + IP 限流
   { method: 'POST', path: '/api/ai/recommend-reasons', handler: aiHandlers.recommendReasons },
   { method: 'POST', path: '/api/ai/enrich-action', handler: aiHandlers.enrichAction },
@@ -162,6 +164,7 @@ const RATE_LIMITED_PATHS = new Set([
   '/api/auth/phone',
   '/api/auth/oauth',
   '/api/ai/parse-action',
+  '/api/ai/match',
   '/api/ai/recommend-reasons',
   '/api/ai/enrich-action',
   '/api/appeals',

@@ -267,6 +267,25 @@ export function enrichActionWithAI(input: {
   return request<AiEnrichResult>('/api/ai/enrich-action', { method: 'POST', body: input });
 }
 
+/** 一句话找卡的结果项：顺序沿用规则预排序，reason 在 source='ai' 时才是模型写的。 */
+export type AiMatch = {
+  id: string;
+  title: string;
+  reason: string;
+};
+
+/**
+ * source='ai' 表示大模型在规则筛过的候选里做了语义配对；
+ * 'unavailable' 时 matches 是服务端本地关键词+分类规则的回退结果（或为空），前端不得标成 AI。
+ */
+export type AiMatchResult =
+  | { source: 'ai'; model: string; matches: AiMatch[] }
+  | { source: 'unavailable'; reason?: string; matches: AiMatch[] };
+
+export function matchActionsWithAI(text: string, token?: string): Promise<AiMatchResult> {
+  return request<AiMatchResult>('/api/ai/match', { method: 'POST', body: { text }, token });
+}
+
 export function me(token: string): Promise<{ user: RemoteUser }> {
   return request<{ user: RemoteUser }>('/api/auth/me', { token });
 }

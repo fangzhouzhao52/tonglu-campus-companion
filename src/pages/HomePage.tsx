@@ -1,5 +1,5 @@
 /**
- * 首页：行动广场（筛选 / 搜索 / 排序 / AI 解读）、一句话成卡入口、行动局与附近顺路 teaser。
+ * 首页：行动广场（筛选 / 搜索 / 排序 / AI 解读）、一句话找卡与一句话成卡入口、行动局与附近顺路 teaser。
  * 从 App.tsx 抽出，只负责展示与回调，不持有全局数据状态。
  */
 import { useEffect, useMemo, useState } from 'react';
@@ -10,10 +10,21 @@ import { formatDate } from '../lib/utils';
 import { DiscoverySection } from '../modules/discovery';
 import { tongluIndex } from '../modules/discovery/tongluIndex';
 import { AssistantPanel } from '../modules/assistant/AssistantPanel';
-import { getRecommendReasons } from '../lib/remote/api';
+import { getRecommendReasons, matchActionsWithAI } from '../lib/remote/api';
+import type { AiMatch } from '../lib/remote/api';
 import { getRemoteBase } from '../lib/remote/config';
+import { getSession } from '../lib/remote/token';
 import { ActionCard, Avatar } from '../components/ActionCard';
 import { categories, eventTemplates } from '../data/catalog';
+
+/** 首页「一句话找卡」的结果视图：error 只在请求失败或输入过短时出现，不冒充 AI。 */
+type MatchView = {
+  query: string;
+  source: 'ai' | 'unavailable' | 'error';
+  model?: string;
+  reason?: string;
+  matches: AiMatch[];
+};
 
 export function HomePage({
   actions,
@@ -35,6 +46,8 @@ export function HomePage({
   const [aiReasons, setAiReasons] = useState<Record<string, string>>({});
   const [reasonBusy, setReasonBusy] = useState(false);
   const [reasonMsg, setReasonMsg] = useState('');
+  const [match, setMatch] = useState<MatchView | null>(null);
+  const [matchBusy, setMatchBusy] = useState(false);
   useEffect(() => {
     setAiReasons({});
     setReasonMsg('');
@@ -114,10 +127,52 @@ export function HomePage({
     return () => window.clearInterval(timer);
   }, [reduceMotion, routeActions.length]);
 
-  function submitIdea(event: FormEvent) {
+  /**
+   * 一句话找卡：规则先筛资格并按同路指数排序，AI 只在候选里挑出语义相关的 ≤3 张卡并写理由。
+   * 没匹配到才引导把这句话直接变成卡（沿用原有发布入口）。
+   */
+  async function findMatches(event: FormEvent) {
     event.preventDefault();
-    onPublish(idea.trim());
+    const query = idea.trim();
+    if (query.length < 2) {
+      setMatch({ query, source: 'error', reason: 'TOO_SHORT', matches: [] });
+      return;
+    }
+    // 纯静态预览（未配置云端地址）没有配对接口，沿用原来的发起入口
+    if (!getRemoteBase()) {
+      onPublish(query);
+      return;
+    }
+    setMatchBusy(true);
+    try {
+      const result = await matchActionsWithAI(query, getSession()?.token);
+      setMatch({
+        query,
+        source: result.source,
+        model: result.source === 'ai' ? result.model : undefined,
+        reason: result.source === 'unavailable' ? result.reason : undefined,
+        matches: result.matches,
+      });
+    } catch {
+      setMatch({ query, source: 'error', reason: 'REQUEST_FAILED', matches: [] });
+    } finally {
+      setMatchBusy(false);
+    }
   }
+
+  const matchNote = !match
+    ? ''
+    : match.source === 'ai'
+      ? match.matches.length
+        ? `AI 大模型（${match.model}）在规则筛过的在架卡里匹配到 ${match.matches.length} 张；理由由模型生成，事实以卡片字段为准。`
+        : `AI 大模型（${match.model}）在规则筛过的在架卡里没有找到合适的卡；可以换个说法再试，或直接发起一张。`
+      : match.source === 'unavailable'
+        ? match.reason === 'NO_ELIGIBLE'
+          ? '当前没有符合资格的在架卡（非你发布、未满员、未结束、满足信用门槛）。'
+          : 'AI 暂不可用，以下是本地关键词与分类规则匹配的结果，未调用大模型。'
+        : match.reason === 'TOO_SHORT'
+          ? '先写一句你想做什么（至少 2 个字），例如：明天下课去补办校园卡。'
+          : '配对请求失败，请稍后再试，或直接发起这次同路。';
 
   return (
     <>
@@ -127,11 +182,55 @@ export function HomePage({
           <h1>知道，到做到。<br />只差一个<span>同路的人。</span></h1>
           <p className="hero-description">行动卡，就是一件今天想完成的小事。<br />写清做什么、什么时候、在哪，再找刚好同路的人。</p>
           <div className="hero-start">
-            <form className="quick-start hero-quick" onSubmit={submitIdea}>
+            <form className="quick-start hero-quick" onSubmit={findMatches}>
               <span className="quick-icon"><Sparkles size={20} /></span>
-              <input id="quick-idea" value={idea} onChange={(event) => setIdea(event.target.value)} placeholder="你现在想做什么？例如：明天下课去补办校园卡" aria-label="一句话描述你想做的事" />
-              <button className="button button-primary" type="submit">发起<ArrowRight size={17} /></button>
+              <input id="quick-idea" value={idea} onChange={(event) => setIdea(event.target.value)} placeholder="一句话说想做什么，先找现成的同路：明天下课去补办校园卡" aria-label="一句话描述你想做的事" />
+              <button className="button button-primary" type="submit" disabled={matchBusy}>{matchBusy ? '找卡中…' : '帮我找卡'}<Search size={16} /></button>
             </form>
+            {match && (
+              <div className="hero-match" role="status" aria-live="polite">
+                <div className="hero-match-head">
+                  <span className="hero-match-tag">
+                    <Sparkles size={13} />
+                    {match.source === 'ai'
+                      ? `AI 配对 · ${match.model}`
+                      : match.source === 'unavailable' && match.matches.length > 0
+                        ? '本地规则匹配（非 AI）'
+                        : '一句话找卡'}
+                  </span>
+                  <button type="button" className="hero-match-close" onClick={() => setMatch(null)} aria-label="收起匹配结果"><X size={15} /></button>
+                </div>
+                {match.matches.length > 0 ? (
+                  <>
+                    <ul className="hero-match-list">
+                      {match.matches.map((item) => {
+                        const card = actions.find((action) => action.id === item.id);
+                        return (
+                          <li key={item.id}>
+                            <button type="button" className="hero-match-item" onClick={() => onOpen(item.id)}>
+                              <span className="hero-match-title"><strong>{card?.title ?? item.title}</strong><ArrowUpRight size={15} /></span>
+                              {card && <span className="hero-match-meta">{card.category} · {formatDate(card.date)} {card.time} · {card.location} · {card.current}/{card.total} 人</span>}
+                              <span className="hero-match-reason">{item.reason}</span>
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                    <div className="hero-match-foot-row">
+                      <span className="hero-match-foot">{matchNote}</span>
+                      <button type="button" className="hero-match-publish" onClick={() => onPublish(match.query)}>都不合适？直接发起<ArrowRight size={14} /></button>
+                    </div>
+                  </>
+                ) : (
+                  <div className="hero-match-empty">
+                    <p>{matchNote}</p>
+                    {match.reason !== 'TOO_SHORT' && (
+                      <button type="button" className="button button-primary" onClick={() => onPublish(match.query)}>发起这次同路<ArrowRight size={16} /></button>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
             <div className="hero-start-foot">
               <a className="text-link" href="#action-square">先看看谁在路上<ArrowRight size={16} /></a>
               <button type="button" className="hero-assist-toggle" onClick={() => setAssistOpen((open) => !open)} aria-expanded={assistOpen}>

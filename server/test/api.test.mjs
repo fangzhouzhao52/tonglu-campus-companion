@@ -2221,6 +2221,174 @@ test('AI 推荐理由与发布补全：只解释不排序、字段白名单、�
   }
 });
 
+test('AI 一句话找卡：未配置模型返回 unavailable + 本地匹配，文本非法返回 400', async () => {
+  const invalid = await api(server.baseUrl, 'POST', '/api/ai/match', { body: { text: '' } });
+  assert.equal(invalid.status, 400);
+  assert.equal(invalid.json.error.code, 'INVALID_TEXT');
+
+  const res = await api(server.baseUrl, 'POST', '/api/ai/match', {
+    body: { text: '想找人一起自习' },
+  });
+  assert.equal(res.status, 200);
+  assert.equal(res.json.data.source, 'unavailable');
+  assert.equal(res.json.data.reason, 'NOT_CONFIGURED');
+  assert.ok(Array.isArray(res.json.data.matches), '回退时也要返回 matches 数组');
+  // 未配置模型时不能带 model 字段，避免前端误标为 AI
+  assert.equal(res.json.data.model, undefined);
+});
+
+test('AI 一句话找卡：规则先筛资格、只发脱敏候选，AI 只选卡写理由且丢弃编造 id', async () => {
+  // 本地假模型：记录收到的候选集，按候选返回含编造 id 的结果
+  const fakeRequests = [];
+  const fake = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (chunk) => { body += chunk; });
+    req.on('end', () => {
+      const payload = JSON.parse(body || '{}');
+      fakeRequests.push(payload);
+      const userContent = JSON.parse(payload?.messages?.[1]?.content || '{}');
+      const candidates = userContent.candidates || [];
+      const study = candidates.find((item) => item.id === 'match_study');
+      const sports = candidates.find((item) => item.id === 'match_sports');
+      const matches = [];
+      if (userContent.need === '想找人一起图书馆自习') {
+        matches.push(
+          { id: 'match_own', reason: '（编造/越权）这是查看者自己发布的卡，不应出现在候选里。' },
+          { id: 'match_expired', reason: '（编造/越权）这是已经结束的卡，不应出现在候选里。' },
+          { id: 'ghost_card', reason: '（编造）这张卡根本不存在，应被丢弃。' },
+        );
+      }
+      if (study) matches.push({ id: study.id, reason: '你要去图书馆自习，这张卡正好是同路线自习，时间也合适。' });
+      if (sports) matches.push({ id: sports.id, reason: '这张卡是操场夜跑，和自习需求无关但用于验证数量上限。' });
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ matches }) } }] }));
+    });
+  });
+  await new Promise((resolve) => fake.listen(0, '127.0.0.1', resolve));
+  const fakeBase = `http://127.0.0.1:${fake.address().port}`;
+
+  const dir = makeTempDataDir();
+  const srv = await startServer(dir, {
+    AI_API_KEY: 'test-ai-key',
+    AI_BASE_URL: fakeBase,
+    AI_MODEL: 'fake-model',
+    RATE_LIMIT_MAX: '100000',
+  });
+  try {
+    const host = await api(srv.baseUrl, 'POST', '/api/auth/register', { body: { username: 'match_host', password: 'pass123456' } });
+    assert.equal(host.status, 201);
+    const viewer = await api(srv.baseUrl, 'POST', '/api/auth/register', { body: { username: 'match_viewer', password: 'pass123456' } });
+    assert.equal(viewer.status, 201);
+    const hostToken = host.json.data.token;
+    const viewerToken = viewer.json.data.token;
+
+    const soon = stamp(2 * HOUR_MS);
+    const later = stamp(30 * HOUR_MS);
+    const past = stamp(-2 * HOUR_MS);
+    const publish = async (token, overrides) => {
+      const created = await api(srv.baseUrl, 'POST', '/api/actions', {
+        token,
+        body: { action: makeAction({ locationPoint: undefined, host: undefined, ...overrides }) },
+      });
+      assert.equal(created.status, 201, `建卡失败：${created.text}`);
+    };
+
+    await publish(hostToken, {
+      id: 'match_study', title: '图书馆一起自习', description: '晚上图书馆三楼安静自习两小时', category: '学习成长',
+      date: soon.date, time: soon.time, location: '图书馆三楼', mode: '一起学', tags: ['自习', '图书馆'], current: 1, total: 3,
+    });
+    await publish(hostToken, {
+      id: 'match_sports', title: '操场夜跑五公里', description: '操场慢跑五公里，配速随意', category: '运动游戏',
+      date: later.date, time: later.time, location: '东操场', mode: '一起动', tags: ['夜跑', '操场'], current: 1, total: 4,
+    });
+    // 以下都不该进入候选：已结束 / 已满员 / 查看者自己发布 / 信用门槛 95 / 新手档接不了的 50 元跑腿
+    await publish(hostToken, {
+      id: 'match_expired', title: '图书馆自习（已结束）', description: '昨天的自习局', category: '学习成长',
+      date: past.date, time: past.time, location: '图书馆', current: 1, total: 3,
+    });
+    await publish(hostToken, {
+      id: 'match_full', title: '图书馆自习（已满员）', description: '人已经满了', category: '学习成长',
+      date: soon.date, time: soon.time, location: '图书馆', current: 3, total: 3,
+    });
+    await publish(viewerToken, {
+      id: 'match_own', title: '我自己发的图书馆自习', description: '查看者自己发布的卡', category: '学习成长',
+      date: soon.date, time: soon.time, location: '图书馆', current: 1, total: 3,
+    });
+    await publish(hostToken, {
+      id: 'match_mincredit', title: '图书馆高阶自习', description: '要求信用 95', category: '学习成长',
+      date: soon.date, time: soon.time, location: '图书馆', minCredit: 95, current: 1, total: 3,
+    });
+    await publish(hostToken, {
+      id: 'match_errand', title: '帮我取快递送到宿舍', description: '跑腿代取快递', category: '跑腿互助',
+      date: soon.date, time: soon.time, location: '菜鸟驿站', delivery: { dropName: '3 号宿舍楼', reward: '50元' }, current: 1, total: 2,
+    });
+
+    const first = await api(srv.baseUrl, 'POST', '/api/ai/match', {
+      token: viewerToken,
+      body: { text: '想找人一起图书馆自习' },
+    });
+    assert.equal(first.status, 200, first.text);
+    assert.equal(first.json.data.source, 'ai');
+    assert.equal(first.json.data.model, 'fake-model');
+    const ids = first.json.data.matches.map((item) => item.id);
+    assert.deepEqual(ids, ['match_study', 'match_sports'], '只保留候选内的卡，且按规则预排序输出');
+    assert.ok(first.json.data.matches.length <= 3);
+    assert.equal(ids.includes('ghost_card'), false, '编造的 id 必须被丢弃');
+    assert.equal(ids.includes('match_own'), false, '自己的卡不能推荐给自己');
+    assert.equal(ids.includes('match_expired'), false);
+    assert.match(first.json.data.matches[0].reason, /图书馆自习/);
+    assert.equal(first.json.data.matches[0].title, '图书馆一起自习');
+
+    // 发给模型的候选必须已过规则筛选，且不含手机号/令牌/参与者等敏感字段
+    const sent = JSON.parse(fakeRequests[0].messages[1].content);
+    const sentIds = sent.candidates.map((item) => item.id);
+    assert.deepEqual(sentIds.sort(), ['match_sports', 'match_study']);
+    for (const forbidden of ['ownerId', 'ownerName', 'participants', 'token', 'phone']) {
+      assert.equal(JSON.stringify(sent).includes(forbidden), false, `候选不应包含字段 ${forbidden}`);
+    }
+
+    // 相同请求走 10 分钟缓存，不重复计费
+    const before = fakeRequests.length;
+    const again = await api(srv.baseUrl, 'POST', '/api/ai/match', {
+      token: viewerToken,
+      body: { text: '想找人一起图书馆自习' },
+    });
+    assert.equal(again.status, 200);
+    assert.deepEqual(again.json.data.matches.map((item) => item.id), ids);
+    assert.equal(fakeRequests.length, before, '相同请求应命中缓存');
+
+    // 访客不带 token：不再按「自己发布」排除，查看者自己那张卡会进入候选
+    const visitor = await api(srv.baseUrl, 'POST', '/api/ai/match', {
+      body: { text: '有没有人一起复习' },
+    });
+    assert.equal(visitor.status, 200, visitor.text);
+    const visitorSent = JSON.parse(fakeRequests[fakeRequests.length - 1].messages[1].content);
+    assert.ok(visitorSent.candidates.some((item) => item.id === 'match_own'), '访客视角不排除任何人的卡');
+    assert.equal(visitorSent.candidates.some((item) => item.id === 'match_mincredit'), false, '访客按 60 分基线筛信用门槛');
+
+    // 模型服务不可用 → 如实回退本地关键词+分类匹配，不冒充 AI
+    fake.closeAllConnections();
+    await new Promise((resolve) => fake.close(resolve));
+    const fallback = await api(srv.baseUrl, 'POST', '/api/ai/match', {
+      token: viewerToken,
+      body: { text: '想找人去操场夜跑' },
+    });
+    assert.equal(fallback.status, 200, fallback.text);
+    assert.equal(fallback.json.data.source, 'unavailable');
+    assert.equal(fallback.json.data.reason, 'MODEL_FAILED');
+    assert.equal(fallback.json.data.model, undefined);
+    assert.deepEqual(fallback.json.data.matches.map((item) => item.id), ['match_sports']);
+    assert.match(fallback.json.data.matches[0].reason, /操场|夜跑/);
+  } finally {
+    await srv.stop();
+    if (fake.listening) {
+      fake.closeAllConnections();
+      await new Promise((resolve) => fake.close(resolve));
+    }
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('防刷上限走真实回执链路：同搭档第 3 次不计完成分，当日 +9 用满后不再加分', async () => {
   const host = await registerUser('cap_host');
   const guest = await registerUser('cap_guest');
