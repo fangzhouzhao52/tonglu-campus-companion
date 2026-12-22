@@ -96,25 +96,53 @@ export type CreditSummary = {
   events: CreditEvent[];
 };
 
-/** 云端整库备份（GET /api/export）的结构；reports / creditEvents 直接透传服务端字段。 */
+/** 一条信用扣分申诉的处理状态。 */
+export type AppealStatus = 'pending' | 'approved' | 'rejected';
+
+/** 服务端 GET /api/me/appeals 返回的申诉记录。 */
+export type AppealRecord = {
+  id: string;
+  userId?: string;
+  eventId: string;
+  actionId: string;
+  type: string;
+  delta: number;
+  reason: string;
+  status: AppealStatus;
+  createdAt: string;
+  note?: string;
+  resolvedAt?: string;
+  resolution?: string;
+};
+
+/** 申诉提交后的返回：note 固定说明「需运营方人工处理，不会自动通过」。 */
+export type AppealResult = {
+  appeal: AppealRecord;
+  note: string;
+};
+
+/** 云端整库备份（GET /api/export）的结构；reports / appeals / creditEvents 直接透传服务端字段。 */
 export type ExportPayload = {
   version: string;
   exportedAt: string;
   instanceId: string;
   actions: RemoteAction[];
   reports: RemoteReport[];
+  appeals?: AppealRecord[];
   creditEvents: CreditEvent[];
 };
 
 export type RestoreInput = {
   actions: RemoteAction[];
   reports: RemoteReport[];
+  appeals?: AppealRecord[];
   creditEvents: CreditEvent[];
 };
 
 export type RestoreCounts = {
   actions: number;
   reports: number;
+  appeals?: number;
   creditEvents: number;
 };
 
@@ -327,20 +355,34 @@ export function getCredit(token: string): Promise<CreditSummary> {
 export type CounterpartViolation = 'errand-delivery' | 'errand-payment';
 
 /**
- * 提交一次对方违规标记。服务端校验双方在同一张卡上的关系、同卡同类只记一次，
- * 返回的是**被标记者**的信用档案（不是自己的），因此不要 merge 进本机事件。
+ * 提交一次对方违规标记。服务端校验分类、开始时间、双方关系与确认状态，同卡同类只记一次。
+ * 返回的 score / event 都属于**被标记者**（不是自己的），因此不要 merge 进本机事件；
+ * 服务端不再回传对方完整流水，界面只需要「这次标记成立、对方现在多少分」。
  */
 export function markCounterpartViolation(
   token: string,
   actionId: string,
   type: CounterpartViolation,
   reason?: string,
-): Promise<{ score: number; event: CreditEvent; events: CreditEvent[] }> {
-  return request<{ score: number; event: CreditEvent; events: CreditEvent[] }>('/api/me/credit', {
+): Promise<{ score: number; event: CreditEvent }> {
+  return request<{ score: number; event: CreditEvent }>('/api/me/credit', {
     method: 'POST',
     body: { actionId, type, ...(reason ? { reason } : {}) },
     token,
   });
+}
+
+/**
+ * 对自己名下的一条扣分提交申诉。同一条扣分只受理一次，
+ * 处理在审计侧（批准会连带撤销扣分），不会自动通过。
+ */
+export function submitAppeal(token: string, eventId: string, reason: string): Promise<AppealResult> {
+  return request<AppealResult>('/api/appeals', { method: 'POST', body: { eventId, reason }, token });
+}
+
+/** 我的申诉记录，新的在前。 */
+export function listMyAppeals(token: string): Promise<{ appeals: AppealRecord[]; note: string }> {
+  return request<{ appeals: AppealRecord[]; note: string }>('/api/me/appeals', { token });
 }
 
 /** 拉取云端整库备份；exportKey 必填，服务端用请求头 x-export-key 校验。 */

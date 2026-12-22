@@ -13,6 +13,7 @@ import { ApiError } from '../http.js';
 import { nowIso } from '../ids.js';
 import { CREDIT_DELTA, CREDIT_INITIAL, scoreCreditEvents, recordAuditViolation, reverseCreditEvent as reverseCredit } from './credit.js';
 import { REPORT_NOTE } from './reports.js';
+import { APPEAL_NOTE, appealList, resolveAppealRecord } from './appeals.js';
 
 export const EXPORT_KEY = process.env.EXPORT_KEY || '';
 export const EXPORT_ENABLED = EXPORT_KEY.trim().length > 0;
@@ -71,6 +72,7 @@ export function exportData(ctx) {
       instanceId: db.meta.instanceId,
       actions: db.actions,
       reports: db.reports,
+      appeals: appealList(),
       creditEvents: collectCreditEvents(db),
     },
   };
@@ -170,6 +172,46 @@ function mergeReports(rawList, db) {
   return { restored, skipped };
 }
 
+const APPEAL_STATUSES = new Set(['pending', 'approved', 'rejected']);
+
+/** 申诉按 id 幂等合并；delta 只是展示用的副本，计分永远按 CREDIT_DELTA 重算，不信任外部数值。 */
+function mergeAppeals(rawList, db, knownUserIds) {
+  let restored = 0;
+  let skipped = 0;
+  if (!Array.isArray(db.appeals)) db.appeals = [];
+
+  for (const raw of rawList) {
+    if (!isPlainObject(raw)) {
+      skipped += 1;
+      continue;
+    }
+    const id = typeof raw.id === 'string' ? raw.id.trim() : '';
+    const userId = typeof raw.userId === 'string' ? raw.userId : '';
+    const eventId = typeof raw.eventId === 'string' ? raw.eventId.trim() : '';
+    if (!id || !eventId || !knownUserIds.has(userId) || db.appeals.some((item) => item.id === id)) {
+      skipped += 1;
+      continue;
+    }
+    db.appeals.push({
+      id,
+      userId,
+      eventId,
+      actionId: typeof raw.actionId === 'string' ? raw.actionId : '',
+      type: typeof raw.type === 'string' ? raw.type : '',
+      delta: Number.isFinite(Number(raw.delta)) ? Number(raw.delta) : 0,
+      reason: typeof raw.reason === 'string' ? raw.reason : '',
+      status: APPEAL_STATUSES.has(raw.status) ? raw.status : 'pending',
+      createdAt: typeof raw.createdAt === 'string' && raw.createdAt ? raw.createdAt : nowIso(),
+      note: APPEAL_NOTE,
+      ...(typeof raw.resolvedAt === 'string' ? { resolvedAt: raw.resolvedAt } : {}),
+      ...(typeof raw.resolution === 'string' ? { resolution: raw.resolution } : {}),
+    });
+    restored += 1;
+  }
+
+  return { restored, skipped };
+}
+
 function creditRecordOf(db, userId) {
   if (!isPlainObject(db.credit)) db.credit = {};
   let record = db.credit[userId];
@@ -240,9 +282,10 @@ export function restoreData(ctx) {
 
   const body = ctx.body;
   const hasAny =
-    Array.isArray(body.actions) || Array.isArray(body.reports) || Array.isArray(body.creditEvents);
+    Array.isArray(body.actions) || Array.isArray(body.reports)
+    || Array.isArray(body.appeals) || Array.isArray(body.creditEvents);
   if (!hasAny) {
-    throw new ApiError(400, 'INVALID_BODY', '至少提供 actions / reports / creditEvents 之一（数组）');
+    throw new ApiError(400, 'INVALID_BODY', '至少提供 actions / reports / appeals / creditEvents 之一（数组）');
   }
 
   const db = store.data();
@@ -250,6 +293,7 @@ export function restoreData(ctx) {
 
   const actions = mergeActions(readArray(body.actions), db, knownUserIds);
   const reports = mergeReports(readArray(body.reports), db);
+  const appeals = mergeAppeals(readArray(body.appeals), db, knownUserIds);
   const creditEvents = mergeCreditEvents(readArray(body.creditEvents), db, knownUserIds);
 
   store.save();
@@ -259,12 +303,14 @@ export function restoreData(ctx) {
       restored: {
         actions: actions.restored,
         reports: reports.restored,
+        appeals: appeals.restored,
         creditEvents: creditEvents.restored,
       },
-      skipped: actions.skipped + reports.skipped + creditEvents.skipped,
+      skipped: actions.skipped + reports.skipped + appeals.skipped + creditEvents.skipped,
       skippedDetail: {
         actions: actions.skipped,
         reports: reports.skipped,
+        appeals: appeals.skipped,
         creditEvents: creditEvents.skipped,
       },
     },
@@ -301,4 +347,40 @@ export function recordCreditViolation(ctx) {
   store.save();
   const record = store.data().credit[userId];
   return { status: 201, data: { event, score: record ? scoreCreditEvents(record.events) : CREDIT_INITIAL } };
+}
+
+/**
+ * 审计侧查看申诉队列（与导出/恢复同一把 EXPORT_KEY）。
+ * ?status=pending|approved|rejected 可过滤，默认全部；新的在前。
+ */
+export function listAppeals(ctx) {
+  requireExportKey(ctx);
+  const status = ctx.query?.get?.('status') || '';
+  const allowed = new Set(['pending', 'approved', 'rejected']);
+  if (status && !allowed.has(status)) {
+    throw new ApiError(400, 'INVALID_STATUS', 'status 只能是 pending / approved / rejected');
+  }
+  const all = appealList()
+    .filter((item) => !status || item.status === status)
+    .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  return { data: { appeals: all, pending: appealList().filter((item) => item.status === 'pending').length, note: APPEAL_NOTE } };
+}
+
+/**
+ * 审计侧结案一条申诉：approve !== false 时顺带撤销对应扣分并回传撤销后的分数，
+ * approve === false 时只记录驳回理由。分数不会被自动改动——必须有人在这里做判断。
+ */
+export function resolveAppeal(ctx) {
+  requireExportKey(ctx);
+  const approve = ctx.body.approve !== false;
+  const resolution = typeof ctx.body.resolution === 'string' ? ctx.body.resolution.trim() : '';
+  const appeal = resolveAppealRecord(ctx.params.id, approve, resolution);
+  if (!appeal) throw new ApiError(404, 'APPEAL_NOT_FOUND', '申诉不存在');
+
+  let score = null;
+  if (appeal.status === 'approved') {
+    const record = store.data().credit?.[appeal.userId];
+    score = record ? scoreCreditEvents(record.events) : CREDIT_INITIAL;
+  }
+  return { data: { appeal, score } };
 }

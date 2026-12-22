@@ -146,6 +146,21 @@ function makeAction(overrides = {}) {
 let server;
 let dataDir;
 
+const HOUR_MS = 60 * 60 * 1000;
+
+/**
+ * 相对「现在」构造 date/time，用于「开始时间已过 / 还没到」这类判定。
+ * makeAction 的默认日期是写死的，跨天跑会漂移，涉及时效的用例改用这个。
+ */
+function stamp(offsetMs) {
+  const at = new Date(Date.now() + offsetMs);
+  const pad = (value) => String(value).padStart(2, '0');
+  return {
+    date: `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`,
+    time: `${pad(at.getHours())}:${pad(at.getMinutes())}`,
+  };
+}
+
 async function registerUser(username) {
   const res = await api(server.baseUrl, 'POST', '/api/auth/register', {
     body: { username, password: 'pass123456' },
@@ -1056,6 +1071,198 @@ test('跑腿未送达的目标必须是本卡参与者：无参与者 / 非参�
   assert.equal(outsiderCredit.json.data.score, 60, '无关用户全程没被记分');
 });
 
+test('跑腿违规标记的服务端前置校验：分类不对 / 还没到点 / 时间解析不出来 / 卡不存在', async () => {
+  const host = await registerUser('gate_host');
+  const guest = await registerUser('gate_guest');
+  const past = stamp(-HOUR_MS);
+  const soon = stamp(2 * HOUR_MS);
+
+  const publish = (id, overrides) => api(server.baseUrl, 'POST', '/api/actions', {
+    token: host.token,
+    body: { action: makeAction({ id, date: past.date, time: past.time, total: 4, ...overrides }) },
+  });
+
+  // 1) 非跑腿分类：双方关系成立也不能拿跑腿违规扣分（界面上根本没有这个入口）
+  const study = 'act_gate_study';
+  assert.equal((await publish(study, { category: '学习成长' })).status, 201);
+  await api(server.baseUrl, 'POST', `/api/actions/${study}/join`, { token: guest.token, body: {} });
+
+  const wrongCategory = await api(server.baseUrl, 'POST', '/api/me/credit', {
+    token: host.token,
+    body: { actionId: study, type: 'errand-delivery' },
+  });
+  assert.equal(wrongCategory.status, 409);
+  assert.equal(wrongCategory.json.error.code, 'NOT_ERRAND');
+
+  const wrongCategoryReverse = await api(server.baseUrl, 'POST', '/api/me/credit', {
+    token: guest.token,
+    body: { actionId: study, type: 'errand-payment' },
+  });
+  assert.equal(wrongCategoryReverse.status, 409);
+  assert.equal(wrongCategoryReverse.json.error.code, 'NOT_ERRAND');
+
+  // 2) 还没到约定的开始时间：谈不上违约
+  const upcoming = 'act_gate_future';
+  assert.equal((await publish(upcoming, {
+    category: '跑腿互助',
+    date: soon.date,
+    time: soon.time,
+    delivery: { dropName: '南门菜鸟驿站', reward: '6元' },
+  })).status, 201);
+  await api(server.baseUrl, 'POST', `/api/actions/${upcoming}/join`, { token: guest.token, body: {} });
+
+  for (const [token, type] of [[host.token, 'errand-delivery'], [guest.token, 'errand-payment']]) {
+    const tooEarly = await api(server.baseUrl, 'POST', '/api/me/credit', {
+      token,
+      body: { actionId: upcoming, type },
+    });
+    assert.equal(tooEarly.status, 409);
+    assert.equal(tooEarly.json.error.code, 'NOT_STARTED');
+  }
+
+  // 3) 开始时间解析不出来（2 月 31 日）：无法判定是否到期，不给扣分留口子
+  const broken = 'act_gate_broken';
+  assert.equal((await publish(broken, {
+    category: '跑腿互助',
+    date: '2026-02-31',
+    delivery: { dropName: '南门菜鸟驿站', reward: '6元' },
+  })).status, 201);
+  await api(server.baseUrl, 'POST', `/api/actions/${broken}/join`, { token: guest.token, body: {} });
+
+  const invalidSchedule = await api(server.baseUrl, 'POST', '/api/me/credit', {
+    token: host.token,
+    body: { actionId: broken, type: 'errand-delivery' },
+  });
+  assert.equal(invalidSchedule.status, 400);
+  assert.equal(invalidSchedule.json.error.code, 'INVALID_SCHEDULE');
+
+  // 4) 卡不存在：发起人删卡（服务端「取消」的真实路径）后也不能再标记
+  const missing = await api(server.baseUrl, 'POST', '/api/me/credit', {
+    token: host.token,
+    body: { actionId: 'act_gate_nope', type: 'errand-delivery' },
+  });
+  assert.equal(missing.status, 404);
+  assert.equal(missing.json.error.code, 'NOT_FOUND');
+
+  // 以上全部被拒，两人分数都没动
+  assert.equal((await api(server.baseUrl, 'GET', '/api/me/credit', { token: host.token })).json.data.score, 60);
+  assert.equal((await api(server.baseUrl, 'GET', '/api/me/credit', { token: guest.token })).json.data.score, 60);
+});
+
+test('受限档报名未确认前不能互相标记跑腿违规，确认成行后放行', async () => {
+  const host = await registerUser('cfm_errand_host');
+  const limited = await registerUser('cfm_errand_guest');
+  const past = stamp(-HOUR_MS);
+  const id = 'act_cfm_errand';
+
+  // 一次爽约：60 → 40，落在受限档，报名后带 needsConfirm
+  await api(server.baseUrl, 'POST', '/api/me/credit', { token: limited.token, body: { actionId: id, type: 'no-show' } });
+
+  const created = await api(server.baseUrl, 'POST', '/api/actions', {
+    token: host.token,
+    body: {
+      action: makeAction({
+        id,
+        category: '跑腿互助',
+        date: past.date,
+        time: past.time,
+        total: 3,
+        delivery: { dropName: '桂六楼下前台', reward: '6元' },
+      }),
+    },
+  });
+  assert.equal(created.status, 201);
+
+  const joined = await api(server.baseUrl, 'POST', `/api/actions/${id}/join`, { token: limited.token, body: {} });
+  assert.equal(joined.json.data.action.participants[0].needsConfirm, true);
+
+  // 还没确认成行：发起人不能标未送达，报名者也不能标报酬纠纷
+  const hostBlocked = await api(server.baseUrl, 'POST', '/api/me/credit', {
+    token: host.token,
+    body: { actionId: id, type: 'errand-delivery' },
+  });
+  assert.equal(hostBlocked.status, 403);
+  assert.equal(hostBlocked.json.error.code, 'NEEDS_HOST_CONFIRM');
+
+  const guestBlocked = await api(server.baseUrl, 'POST', '/api/me/credit', {
+    token: limited.token,
+    body: { actionId: id, type: 'errand-payment' },
+  });
+  assert.equal(guestBlocked.status, 403);
+  assert.equal(guestBlocked.json.error.code, 'NEEDS_HOST_CONFIRM');
+
+  assert.equal((await api(server.baseUrl, 'GET', '/api/me/credit', { token: limited.token })).json.data.score, 40, '被拒的标记没有扣分');
+
+  // 发起人确认成行后才放行
+  const confirmed = await api(server.baseUrl, 'POST', `/api/actions/${id}/confirm`, {
+    token: host.token,
+    body: { userId: limited.user.id },
+  });
+  assert.equal(confirmed.status, 200);
+
+  const allowed = await api(server.baseUrl, 'POST', '/api/me/credit', {
+    token: host.token,
+    body: { actionId: id, type: 'errand-delivery', reason: '确认后一直未送达' },
+  });
+  assert.equal(allowed.status, 201);
+  assert.equal(allowed.json.data.score, 25, '受限档 40 分再扣 15');
+});
+
+test('标记接口只回传本次事件与对方分数，不再泄露对方完整信用流水', async () => {
+  const host = await registerUser('leak_host');
+  const guest = await registerUser('leak_guest');
+  const past = stamp(-HOUR_MS);
+  const id = 'act_leak';
+
+  // 先给参与者造一条与本次无关的历史扣分（带自己的 actionId 与类型）。
+  // 这条 −10 会把对方压到 50 分、正好落进受限档，所以下面报名后要先由发起人确认成行。
+  await api(server.baseUrl, 'POST', '/api/me/credit', {
+    token: guest.token,
+    body: { actionId: 'act_leak_old', type: 'late-cancel', reason: '临时有事' },
+  });
+
+  assert.equal((await api(server.baseUrl, 'POST', '/api/actions', {
+    token: host.token,
+    body: {
+      action: makeAction({
+        id,
+        category: '跑腿互助',
+        date: past.date,
+        time: past.time,
+        total: 3,
+        delivery: { dropName: '南门菜鸟驿站', reward: '6元' },
+      }),
+    },
+  })).status, 201);
+  const joined = await api(server.baseUrl, 'POST', `/api/actions/${id}/join`, { token: guest.token, body: {} });
+  assert.equal(joined.json.data.action.participants[0].needsConfirm, true, '受限档报名待确认');
+  assert.equal((await api(server.baseUrl, 'POST', `/api/actions/${id}/confirm`, {
+    token: host.token,
+    body: { userId: guest.user.id },
+  })).status, 200);
+
+  const marked = await api(server.baseUrl, 'POST', '/api/me/credit', {
+    token: host.token,
+    body: { actionId: id, type: 'errand-delivery', reason: '约定时间一直没送达' },
+  });
+  assert.equal(marked.status, 201, marked.text);
+  assert.equal(marked.json.data.event.type, 'errand-delivery');
+  assert.equal(marked.json.data.event.reason, '约定时间一直没送达');
+  assert.equal(marked.json.data.score, 35, '60 − 10（历史临时取消）− 15（本次）');
+
+  // 关键：响应里不含对方流水，只有本次生成的那一条
+  assert.equal(Object.hasOwn(marked.json.data, 'events'), false);
+  const raw = JSON.stringify(marked.json.data);
+  assert.equal(raw.includes('act_leak_old'), false, '不该带出与本次无关的历史事件');
+  assert.equal(raw.includes('late-cancel'), false);
+  assert.equal(raw.includes('临时有事'), false, '不该带出别人那次的扣分理由');
+
+  // 自己的分数与完整流水仍能从自己的 GET 接口拿到
+  const mine = await api(server.baseUrl, 'GET', '/api/me/credit', { token: host.token });
+  assert.equal(mine.json.data.score, 60);
+  assert.ok(Array.isArray(mine.json.data.events));
+});
+
 test('举报判定：普通用户记不了，只有 EXPORT_KEY 审计入口能写 −30 / −10', async () => {
   const reporter = await registerUser('rpt_user');
   const victim = await registerUser('rpt_target');
@@ -1544,7 +1751,7 @@ test('配置 EXPORT_KEY 后：导出不含 users/口令字段，恢复为合并�
       }),
     );
     assert.equal(older.status, 200);
-    assert.deepEqual(older.json.data.restored, { actions: 0, reports: 0, creditEvents: 0 });
+    assert.deepEqual(older.json.data.restored, { actions: 0, reports: 0, appeals: 0, creditEvents: 0 });
     assert.equal(older.json.data.skipped, 1);
     assert.equal(older.json.data.skippedDetail.actions, 1);
 
@@ -2071,4 +2278,194 @@ test('防刷上限走真实回执链路：同搭档第 3 次不计完成分，�
   assert.equal(guestCredit.json.data.score, 69, '参与者受同一套上限约束');
   const positives = hostCredit.json.data.events.filter((event) => event.delta > 0);
   assert.equal(positives.reduce((sum, event) => sum + event.delta, 0), 9, '当日正向加分合计不超过 +9');
+});
+
+test('信用扣分申诉：自助提交与去重、审计侧批准撤销 / 驳回不改分', async () => {
+  const dir = makeTempDataDir();
+  const key = 'test-appeal-key';
+  const srv = await startServer(dir, { EXPORT_KEY: key, RATE_LIMIT_MAX: '100000' });
+  const call = (method, pathname, options) => api(srv.baseUrl, method, pathname, options);
+  try {
+    const mine = await call('POST', '/api/auth/register', { body: { username: 'appeal_user', password: 'pass123456' } });
+    const token = mine.json.data.token;
+    const myId = mine.json.data.user.id;
+    const stranger = await call('POST', '/api/auth/register', { body: { username: 'appeal_other', password: 'pass123456' } });
+
+    // 造一条爽约扣分：60 → 40
+    const ev = await call('POST', '/api/me/credit', { token, body: { actionId: 'act_appeal', type: 'no-show' } });
+    assert.equal(ev.status, 201);
+    const eventId = ev.json.data.event.id;
+    assert.equal((await call('GET', '/api/me/credit', { token })).json.data.score, 40);
+
+    // 两个接口都要登录
+    assert.equal((await call('POST', '/api/appeals', { body: { eventId, reason: 'x' } })).status, 401);
+    assert.equal((await call('GET', '/api/me/appeals')).status, 401);
+
+    // 理由不能为空：没有说明的申诉无法处理
+    const blank = await call('POST', '/api/appeals', { token, body: { eventId, reason: '   ' } });
+    assert.equal(blank.status, 400);
+    assert.equal(blank.json.error.code, 'INVALID_REASON');
+
+    // 不能替别人申诉：对方名下没有这条事件
+    const notMine = await call('POST', '/api/appeals', {
+      token: stranger.json.data.token,
+      body: { eventId, reason: '替他申诉' },
+    });
+    assert.equal(notMine.status, 404);
+    assert.equal(notMine.json.error.code, 'EVENT_NOT_FOUND');
+
+    const missing = await call('POST', '/api/appeals', { token, body: { eventId: 'c_nope', reason: 'x' } });
+    assert.equal(missing.status, 404);
+    assert.equal(missing.json.error.code, 'EVENT_NOT_FOUND');
+
+    // 正常提交
+    const created = await call('POST', '/api/appeals', {
+      token,
+      body: { eventId, reason: '当天临时被导师叫走，已提前在线程里说明' },
+    });
+    assert.equal(created.status, 201);
+    assert.equal(created.json.data.appeal.status, 'pending');
+    assert.equal(created.json.data.appeal.eventId, eventId);
+    assert.equal(created.json.data.appeal.delta, -20);
+    assert.equal(created.json.data.appeal.type, 'no-show');
+    assert.ok(created.json.data.note.includes('不会自动通过'), '要如实说明没有自动通过');
+    const appealId = created.json.data.appeal.id;
+
+    // 同一条扣分只受理一次
+    const dup = await call('POST', '/api/appeals', { token, body: { eventId, reason: '再申诉一次' } });
+    assert.equal(dup.status, 409);
+    assert.equal(dup.json.error.code, 'ALREADY_APPEALED');
+
+    // 只能看到自己的申诉
+    const list = await call('GET', '/api/me/appeals', { token });
+    assert.equal(list.status, 200);
+    assert.equal(list.json.data.appeals.length, 1);
+    assert.equal((await call('GET', '/api/me/appeals', { token: stranger.json.data.token })).json.data.appeals.length, 0);
+
+    // 审计入口没有正确 key 进不去（本实例已配 EXPORT_KEY，所以缺 key 与错 key 都是 FORBIDDEN；
+    // 完全没配 EXPORT_KEY 时的 EXPORT_DISABLED 由后面那条用例覆盖）
+    assert.equal((await call('GET', '/api/admin/appeals')).json.error.code, 'FORBIDDEN');
+    assert.equal((await call('GET', '/api/admin/appeals', { headers: { 'x-export-key': 'nope' } })).json.error.code, 'FORBIDDEN');
+
+    const queued = await call('GET', '/api/admin/appeals', { headers: { 'x-export-key': key } });
+    assert.equal(queued.json.data.pending, 1);
+    assert.equal(queued.json.data.appeals[0].id, appealId);
+    assert.equal((await call('GET', '/api/admin/appeals?status=rejected', { headers: { 'x-export-key': key } })).json.data.appeals.length, 0);
+
+    const badStatus = await call('GET', '/api/admin/appeals?status=nope', { headers: { 'x-export-key': key } });
+    assert.equal(badStatus.status, 400);
+    assert.equal(badStatus.json.error.code, 'INVALID_STATUS');
+
+    const noAppeal = await call('POST', '/api/admin/appeals/ap_nope/resolve', {
+      headers: { 'x-export-key': key },
+      body: { approve: true },
+    });
+    assert.equal(noAppeal.status, 404);
+    assert.equal(noAppeal.json.error.code, 'APPEAL_NOT_FOUND');
+
+    // 批准 → 连带撤销扣分，分数回到 60，事件留档不删
+    const approved = await call('POST', `/api/admin/appeals/${appealId}/resolve`, {
+      headers: { 'x-export-key': key },
+      body: { approve: true, resolution: '情况属实，撤销扣分' },
+    });
+    assert.equal(approved.status, 200);
+    assert.equal(approved.json.data.appeal.status, 'approved');
+    assert.equal(approved.json.data.appeal.resolution, '情况属实，撤销扣分');
+    assert.ok(approved.json.data.appeal.resolvedAt);
+    assert.equal(approved.json.data.score, 60);
+    const afterApprove = await call('GET', '/api/me/credit', { token });
+    assert.equal(afterApprove.json.data.score, 60);
+    assert.ok(afterApprove.json.data.events[0].reversedAt, '事件仍在，只是标记撤销');
+
+    // 已结案不能重复处理
+    const twice = await call('POST', `/api/admin/appeals/${appealId}/resolve`, {
+      headers: { 'x-export-key': key },
+      body: { approve: false },
+    });
+    assert.equal(twice.status, 409);
+    assert.equal(twice.json.error.code, 'ALREADY_RESOLVED');
+
+    // 已撤销的扣分不能再申诉
+    const reversedAppeal = await call('POST', '/api/appeals', { token, body: { eventId, reason: '还想再说一次' } });
+    assert.equal(reversedAppeal.status, 409);
+    assert.equal(reversedAppeal.json.error.code, 'ALREADY_REVERSED');
+
+    // 驳回：分数不变，状态 rejected，同一条不再重复受理
+    const ev2 = await call('POST', '/api/me/credit', { token, body: { actionId: 'act_appeal2', type: 'late-cancel' } });
+    const second = await call('POST', '/api/appeals', {
+      token,
+      body: { eventId: ev2.json.data.event.id, reason: '我觉得不该扣' },
+    });
+    assert.equal(second.status, 201);
+
+    const rejected = await call('POST', `/api/admin/appeals/${second.json.data.appeal.id}/resolve`, {
+      headers: { 'x-export-key': key },
+      body: { approve: false, resolution: '对方回执与线程记录一致，申诉不成立' },
+    });
+    assert.equal(rejected.json.data.appeal.status, 'rejected');
+    assert.equal(rejected.json.data.appeal.resolution, '对方回执与线程记录一致，申诉不成立');
+    assert.equal(rejected.json.data.score, null, '驳回不改分');
+    assert.equal((await call('GET', '/api/me/credit', { token })).json.data.score, 50, '60 − 10');
+
+    const dupRejected = await call('POST', '/api/appeals', {
+      token,
+      body: { eventId: ev2.json.data.event.id, reason: '再来一次' },
+    });
+    assert.equal(dupRejected.status, 409);
+    assert.equal(dupRejected.json.error.code, 'ALREADY_APPEALED');
+
+    // 导出带上诉申，恢复按 id 幂等（不会重复开单）
+    const exported = await call('GET', '/api/export', { headers: { 'x-export-key': key } });
+    assert.equal(exported.json.data.appeals.length, 2);
+    const restored = await call('POST', '/api/restore', {
+      headers: { 'x-export-key': key },
+      body: { appeals: exported.json.data.appeals },
+    });
+    assert.equal(restored.json.data.restored.appeals, 0);
+    assert.equal(restored.json.data.skippedDetail.appeals, 2);
+    // 导出里不含口令与 token
+    assert.equal(Object.hasOwn(exported.json.data, 'users'), false);
+    assert.equal(Object.hasOwn(exported.json.data, 'tokens'), false);
+
+    // 加分事件不需要申诉：用恢复接口注入一条 complete 再试
+    await call('POST', '/api/restore', {
+      headers: { 'x-export-key': key },
+      body: {
+        creditEvents: [{
+          id: 'ce_positive',
+          userId: myId,
+          actionId: 'act_appeal',
+          type: 'complete',
+          createdAt: new Date().toISOString(),
+        }],
+      },
+    });
+    const positive = await call('POST', '/api/appeals', { token, body: { eventId: 'ce_positive', reason: '想撤掉加分' } });
+    assert.equal(positive.status, 400);
+    assert.equal(positive.json.error.code, 'NOT_APPEALABLE');
+  } finally {
+    await srv.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('申诉接口对未启用 EXPORT_KEY 的实例仍然可用（提交与查看是用户级能力）', async () => {
+  const user = await registerUser('appeal_nokey');
+  const ev = await api(server.baseUrl, 'POST', '/api/me/credit', {
+    token: user.token,
+    body: { actionId: 'act_appeal_nokey', type: 'late-cancel' },
+  });
+  const created = await api(server.baseUrl, 'POST', '/api/appeals', {
+    token: user.token,
+    body: { eventId: ev.json.data.event.id, reason: '临时被叫走' },
+  });
+  assert.equal(created.status, 201);
+
+  // 主测试实例没配 EXPORT_KEY：能提交、能查看，但没人能结案
+  assert.equal((await api(server.baseUrl, 'GET', '/api/me/appeals', { token: user.token })).json.data.appeals.length, 1);
+  const resolve = await api(server.baseUrl, 'POST', `/api/admin/appeals/${created.json.data.appeal.id}/resolve`, {
+    body: { approve: true },
+  });
+  assert.equal(resolve.status, 403);
+  assert.equal(resolve.json.error.code, 'EXPORT_DISABLED');
 });

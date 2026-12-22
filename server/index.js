@@ -10,7 +10,9 @@
  *    以及 EXPORT_KEY 保护的 GET /api/export + POST /api/restore（把数据导出到平台外，重置后再合并回去）。
  * 4. 手机验证码是没有短信网关的演示通道：验证码由服务端签发并校验，响应会显式返回 demoCode；
  *    没有实名认证、学校/学号认证，第三方授权同样是明确标注的演示通道。
- * 5. 没有人工审核后台：举报只会入库，接口会明说「已记录，暂无人工审核流程」。
+ * 5. 没有值班人工：举报只会入库，接口会明说「已记录，暂无人工审核流程」；
+ *    信用扣分申诉可以自助提交（POST /api/appeals），但结案只能由运营方用 EXPORT_KEY
+ *    走 GET /api/admin/appeals + POST /api/admin/appeals/:id/resolve，不会自动通过。
  * 6. 信用分只是按事件加减的记账，不构成真实信用评价。
  */
 import http from 'node:http';
@@ -26,6 +28,7 @@ import * as actionHandlers from './handlers/actions.js';
 import * as threadHandlers from './handlers/threads.js';
 import * as reportHandlers from './handlers/reports.js';
 import * as creditHandlers from './handlers/credit.js';
+import * as appealHandlers from './handlers/appeals.js';
 import * as adminHandlers from './handlers/admin.js';
 import * as pushHandlers from './handlers/push.js';
 import * as aiHandlers from './handlers/ai.js';
@@ -101,11 +104,16 @@ const ROUTES = [
   { method: 'POST', path: '/api/reports', handler: reportHandlers.createReport, auth: true },
   { method: 'GET', path: '/api/me/credit', handler: creditHandlers.getCredit, auth: true, body: false },
   { method: 'POST', path: '/api/me/credit', handler: creditHandlers.addCreditEvent, auth: true },
+  // 信用扣分申诉：用户自助提交与查看；结案（批准/驳回）在下面的审计入口
+  { method: 'POST', path: '/api/appeals', handler: appealHandlers.createAppeal, auth: true },
+  { method: 'GET', path: '/api/me/appeals', handler: appealHandlers.listMyAppeals, auth: true, body: false },
   // 管理员级：x-export-key 保护，不是用户级接口
   { method: 'GET', path: '/api/export', handler: adminHandlers.exportData, body: false },
   { method: 'POST', path: '/api/restore', handler: adminHandlers.restoreData },
   { method: 'POST', path: '/api/admin/credit/reverse', handler: adminHandlers.reverseCreditEvent },
   { method: 'POST', path: '/api/admin/credit/violation', handler: adminHandlers.recordCreditViolation },
+  { method: 'GET', path: '/api/admin/appeals', handler: adminHandlers.listAppeals, body: false },
+  { method: 'POST', path: '/api/admin/appeals/:id/resolve', handler: adminHandlers.resolveAppeal },
   // Web Push：public-key 无需鉴权（客户端订阅前先取公钥），另外两个必须登录
   { method: 'GET', path: '/api/push/public-key', handler: pushHandlers.publicKey, body: false },
   { method: 'POST', path: '/api/push/subscribe', handler: pushHandlers.subscribe, auth: true },
@@ -146,7 +154,7 @@ function needsBody(method) {
   return method === 'POST' || method === 'PATCH' || method === 'PUT' || method === 'DELETE';
 }
 
-/** 需要做 IP 限流的敏感接口（登录/注册/发码/第三方演示授权） */
+/** 需要做 IP 限流的敏感接口（登录/注册/发码/第三方演示授权，以及会写库的 AI 与申诉入口） */
 const RATE_LIMITED_PATHS = new Set([
   '/api/auth/register',
   '/api/auth/login',
@@ -156,6 +164,7 @@ const RATE_LIMITED_PATHS = new Set([
   '/api/ai/parse-action',
   '/api/ai/recommend-reasons',
   '/api/ai/enrich-action',
+  '/api/appeals',
 ]);
 
 async function handleRequest(req, res) {

@@ -51,6 +51,7 @@ function normalizeCreditEvent(value: unknown): CreditEvent | null {
     role,
     counterpartId: typeof value.counterpartId === 'string' ? value.counterpartId : undefined,
     receiptId: typeof value.receiptId === 'string' ? value.receiptId : undefined,
+    reason: typeof value.reason === 'string' ? value.reason : undefined,
     reversedAt: typeof value.reversedAt === 'string' ? value.reversedAt : undefined,
     reversalReason: typeof value.reversalReason === 'string' ? value.reversalReason : undefined,
   };

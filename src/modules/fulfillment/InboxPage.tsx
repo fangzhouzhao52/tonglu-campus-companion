@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, CalendarClock, Check, CreditCard, Info, MessageSquare, Send, ShieldAlert, X } from 'lucide-react';
 import { ReminderBell } from './ReminderBell';
+import { CreditAppealPanel } from './CreditAppeals';
 import { appendCredit, appendMessage, loadFulfillment, setSchedule, subscribeFulfillment } from './store';
 import {
   CREDIT_BASE,
@@ -411,6 +412,8 @@ export function InboxPage({ actions, cloudThreads = [], onOpen, onBack, onHome, 
               </div>
             )}
           </div>
+
+          <CreditAppealPanel events={state.events} onToast={onToast} />
         </div>
       )}
 

@@ -2,7 +2,7 @@
 import * as store from '../store.js';
 import { ApiError, truncate } from '../http.js';
 import { newId, nowIso } from '../ids.js';
-import { grantReceiptCredits, creditRecord, creditTierOf, recordHostCancel, rewardAmount } from './credit.js';
+import { ERRAND_CATEGORY, grantReceiptCredits, creditRecord, creditTierOf, recordHostCancel, rewardAmount } from './credit.js';
 
 function isPlainObject(value) {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -364,7 +364,7 @@ export function joinAction(ctx) {
   if (Number.isFinite(action.minCredit) && applicant.score < action.minCredit) {
     throw new ApiError(403, 'MIN_CREDIT', `发起人要求信用 ≥ ${action.minCredit}，当前 ${applicant.score} 分`);
   }
-  if (action.category === '跑腿互助') {
+  if (action.category === ERRAND_CATEGORY) {
     const amount = rewardAmount(action.delivery?.reward);
     const cap = tier === 'good' ? 20 : tier === 'new' ? 10 : null;
     if (cap !== null && Number.isFinite(amount) && amount > cap) {

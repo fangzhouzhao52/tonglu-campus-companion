@@ -38,13 +38,14 @@ describe('信用相关云端接口封装', () => {
         type: 'errand-delivery',
         reason: '约定时间未送达',
       });
-      return jsonResponse({ ok: true, data: { score: 45, event: { id: 'c1', type: 'errand-delivery', delta: -15 }, events: [] } });
+      // 服务端只回传本次事件与对方分数，不再带对方完整流水
+      return jsonResponse({ ok: true, data: { score: 45, event: { id: 'c1', type: 'errand-delivery', delta: -15 } } });
     });
     vi.stubGlobal('fetch', fetchMock);
 
     const result = await markCounterpartViolation('tok-1', 'a1', 'errand-delivery', '约定时间未送达');
 
-    // 返回的是被标记者的档案，调用方不能把它当成自己的分数合并
+    // 返回的是被标记者的分数，调用方不能把它当成自己的分数合并
     expect(result.score).toBe(45);
     expect(result.event.delta).toBe(-15);
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -53,7 +54,7 @@ describe('信用相关云端接口封装', () => {
   it('markCounterpartViolation 不传理由时 body 里不带 reason 字段', async () => {
     const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
       expect(JSON.parse(String(init?.body))).toEqual({ actionId: 'a1', type: 'errand-payment' });
-      return jsonResponse({ ok: true, data: { score: 35, event: {}, events: [] } });
+      return jsonResponse({ ok: true, data: { score: 35, event: {} } });
     });
     vi.stubGlobal('fetch', fetchMock);
 

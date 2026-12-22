@@ -1,0 +1,326 @@
+/**
+ * 行动卡详情页：卡片信息、双地图（跑腿取送路线 / 普通行动位置）、报名与取消申请、
+ * 消息线程、待确认报名、跑腿违规标记、回执入口。
+ *
+ * 从 App.tsx 抽出。地图仍然按需 lazy 加载，不进首屏包。
+ */
+import { Suspense, lazy, useState } from 'react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  CalendarDays,
+  Check,
+  CheckCircle2,
+  Circle,
+  Copy,
+  HeartHandshake,
+  Info,
+  MapPin,
+  ShieldAlert,
+  ShieldCheck,
+  UsersRound,
+} from 'lucide-react';
+import type { ActionItem, Receipt } from '../lib/types';
+import { formatDate } from '../lib/utils';
+import {
+  RECEIPT_OUTCOME_LABELS,
+  createReceipt,
+  receiptDate,
+  receiptHeadline,
+  statusLabel,
+} from '../modules/receipt';
+import { FulfillmentActions } from '../modules/fulfillment';
+import {
+  CREDIT_RULES,
+  CREDIT_RULE_LABELS,
+  computeCredit,
+  creditTierKey,
+  parseStartAt,
+  rewardAmount,
+} from '../modules/fulfillment/logic';
+import { loadFulfillment } from '../modules/fulfillment/store';
+import { ThreadPanel } from '../modules/threads';
+import type { CounterpartViolation } from '../lib/remote/api';
+import { Avatar, CategoryIcon, ErrandFacts, JobFacts } from '../components/ActionCard';
+import { ReceiptModal } from '../components/Modals';
+
+// 高德地图按需加载：只有真的渲染到地图时才拉取这个 chunk
+const ActionLocationMap = lazy(() => import('../Amap').then((mod) => ({ default: mod.ActionLocationMap })));
+const ErrandRouteMap = lazy(() => import('../Amap').then((mod) => ({ default: mod.ErrandRouteMap })));
+
+export function PendingConfirms({ action, onConfirm }: { action: ActionItem; onConfirm: (userId: string, approve: boolean) => void }) {
+  const pending = (action.participants ?? []).filter((item) => item.needsConfirm);
+  if (!pending.length) return null;
+  return (
+    <div className="fl-card fl-confirm-list">
+      <div className="fl-card-head">
+        <div>
+          <span className="fl-eyebrow">CONFIRM</span>
+          <h2>{pending.length} 位报名者等你确认</h2>
+          <p>对方信用分在 40–59（受限档），按规则需你人工确认后这次同路才算成行。</p>
+        </div>
+        <span className="fl-chip">仅发起人</span>
+      </div>
+      <ul className="fl-rules">
+        {pending.map((item) => (
+          <li key={item.userId}>
+            <span>{item.username}{item.note ? `：${item.note}` : ''}</span>
+            <span className="fl-confirm-buttons">
+              <button type="button" className="button button-dark" onClick={() => onConfirm(item.userId, true)}>确认参与</button>
+              <button type="button" className="button button-ghost" onClick={() => onConfirm(item.userId, false)}>婉拒</button>
+            </span>
+          </li>
+        ))}
+      </ul>
+      <p className="fl-note"><Info size={14} />确认与婉拒都会写进这张卡的消息线程；婉拒会释放席位。未确认前对方无法提交回执，也就不会记完成分。</p>
+    </div>
+  );
+}
+
+/**
+ * 跑腿违规标记：只有对方可标记（发起人标未送达、参与者标加价/拖欠），
+ * 服务端校验双方关系、同卡同类只记一次；被标记者有异议走申诉，成立后由运营撤销扣分。
+ */
+export function ErrandViolationPanel({ action, isHost, onMark }: { action: ActionItem; isHost: boolean; onMark: (type: CounterpartViolation, reason: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState('');
+  const type: CounterpartViolation = isHost ? 'errand-delivery' : 'errand-payment';
+  const start = parseStartAt(action.date, action.time);
+  // 还没到开始时间谈不上违约，不给标记入口。
+  if (!start || start.getTime() > Date.now()) return null;
+  return (
+    <div className="fl-card fl-violation">
+      <button type="button" className="text-link" onClick={() => setOpen((current) => !current)}>
+        {isHost ? `标记对方未按约送达（对方 ${CREDIT_RULES['errand-delivery']}）` : `标记临时加价或拖欠报酬（发起人 ${CREDIT_RULES['errand-payment']}）`}
+      </button>
+      {open && (
+        <div className="fl-form">
+          <label className="fl-field">
+            <span>说明（选填，最多 200 字）</span>
+            <input value={reason} maxLength={200} placeholder={isHost ? '例如：约定 18:00 送到宿舍楼下，一直没有送达' : '例如：送达后临时要求加 10 元，否则不给报酬'} onChange={(event) => setReason(event.target.value)} />
+          </label>
+          <p className="fl-note"><Info size={14} />{CREDIT_RULE_LABELS[type]} 只能由对方标记，同一张卡只记一次；被标记者可以申诉，成立后由运营撤销扣分（事件留档不删除）。</p>
+          <div className="fl-form-foot">
+            <button type="button" className="button button-ghost" onClick={() => setOpen(false)}>先不标记</button>
+            <button type="button" className="button button-dark" onClick={() => { onMark(type, reason); setOpen(false); setReason(''); }}>确认标记</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function DetailPage({
+  action,
+  onBack,
+  onJoin,
+  onCopy,
+  copied,
+  onComplete,
+  onSaveReport,
+  onCancelJoin,
+  onCopyReport,
+  onPatch,
+  onReport,
+  onMarkViolation,
+  onConfirmParticipant,
+  onToast,
+  onReadThread,
+}: {
+  action: ActionItem;
+  onBack: () => void;
+  onJoin: () => void;
+  onCopy: () => void;
+  copied: boolean;
+  onComplete: (receipt: Receipt) => void;
+  onSaveReport: (report: string) => void;
+  onCancelJoin: () => void;
+  onCopyReport: () => void;
+  onPatch: (patch: Partial<ActionItem>) => void;
+  onReport: () => void;
+  onMarkViolation: (type: CounterpartViolation, reason: string) => void;
+  onConfirmParticipant: (userId: string, approve: boolean) => void;
+  onToast: (message: string) => void;
+  onReadThread: () => void;
+}) {
+  const [checked, setChecked] = useState<number[]>(action.receipt?.checklist ?? []);
+  const [meetOpen, setMeetOpen] = useState(false);
+  const [reportDraft, setReportDraft] = useState(action.receipt?.note ?? '');
+  const remaining = action.total - action.current;
+  /** 申请前校验信用档位与发起人门槛；信用分来自本机履约记录，新用户默认 60。 */
+  function requestJoin() {
+    const my = computeCredit(loadFulfillment().events);
+    const tier = creditTierKey(my);
+    if (tier === 'frozen') {
+      onToast('信用分低于 40，账号已冻结，仅可浏览与申诉。');
+      return;
+    }
+    if (action.minCredit && my < action.minCredit) {
+      onToast(`发起人要求信用 ≥ ${action.minCredit}，当前 ${my} 分。先完成几次「按时到达」积累信用，再回来申请吧。`);
+      return;
+    }
+    if (action.category === '跑腿互助') {
+      const amount = rewardAmount(action.delivery?.reward);
+      const cap = tier === 'good' ? 20 : tier === 'new' ? 10 : null;
+      if (cap !== null && Number.isFinite(amount) && amount > cap) {
+        onToast(`当前信用档位只能接 ≤ ${cap} 元的跑腿卡，这张报酬 ${amount} 元，暂时无法申请。`);
+        return;
+      }
+    }
+    if (tier === 'limited') {
+      onToast('当前信用档位接单需发布者人工确认，请先在线程留言联系发起人。');
+      return;
+    }
+    onJoin();
+  }
+  const isJob = action.category === '兼职协作';
+  const isErrand = action.category === '跑腿互助';
+  const receipt = action.receipt;
+  const isHost = action.joinStatus === 'host';
+  const ownReceiptSubmitted = action.receipts?.some((item) => item.role === (isHost ? 'host' : 'guest')) ?? false;
+  const canSubmitReceipt = !receipt && !ownReceiptSubmitted && (isHost || action.joinStatus === 'requested');
+  const joinText = action.completed ? '本次同路已完成' : isHost ? '这是我发起的行动' : action.joinStatus === 'requested' ? '已申请，可在消息线程商量' : remaining === 0 ? '这次已经约满' : isJob ? '申请这次兼职' : isErrand ? '申请帮这次忙' : '申请一起同路';
+  const cta = receipt
+    ? { text: '查看这次的战报', meta: `${receipt.attendees}/${action.total} 人到场`, dark: true, disabled: false, run: () => { document.getElementById('together-report')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }
+    : canSubmitReceipt
+      ? { text: isHost ? '提交完成回执' : '碰一碰，确认到达', meta: isHost ? '活动结束后记录这次同路' : '到场后和发起人核对暗号', dark: true, disabled: false, run: () => setMeetOpen(true) }
+      : { text: joinText, meta: remaining > 0 ? `还有 ${remaining} 个位置` : '这次人数已满', dark: false, disabled: action.joinStatus !== 'none' || remaining === 0, run: requestJoin };
+  return (
+    <section className="detail-page page-shell">
+      <div className="detail-topbar"><button className="back-link" onClick={onBack}><ArrowLeft size={17} />返回行动广场</button><button className="share-button" onClick={onCopy}>{copied ? <Check size={16} /> : <Copy size={16} />}{copied ? '链接已复制' : '复制行动卡链接'}</button></div>
+      <div className={`detail-hero accent-${action.accent}`}>
+        <div className="detail-hero-main">
+          <div className="detail-labels"><span className="category-badge"><CategoryIcon category={action.category} />{action.category}</span><span className="detail-demo-label">演示行动卡</span>{action.userCreated && <span className="detail-demo-label mine">我发布的</span>}{action.completed && <span className="detail-demo-label done">已完成</span>}</div>
+          <h1>{action.title}</h1>
+          <p>{action.description}</p>
+          <div className="detail-quickfacts">
+            <span><CalendarDays size={15} />{formatDate(action.date)} {action.time}</span>
+            <span><MapPin size={15} />{action.location}</span>
+            <span><UsersRound size={15} />{action.current}/{action.total} 人</span>
+            {action.minCredit ? <span><ShieldCheck size={15} />申请需信用 ≥ {action.minCredit}</span> : null}
+          </div>
+          <div className="detail-tags">{[action.mode, ...action.tags].map((tag) => <span key={tag}>{tag}</span>)}</div>
+        </div>
+        <div className="detail-number"><span>TOGETHER /</span><strong>{String(action.total).padStart(2, '0')}</strong><small>个人数不多的<br />小小出发</small></div>
+      </div>
+      <div className="detail-layout">
+        <div className="detail-content">
+          {action.job && (
+            <section className="detail-section job-detail-section">
+              <div className="detail-section-title"><span>JOB</span><h2>兼职信息，先核对再申请</h2></div>
+              <JobFacts job={action.job} />
+              <div className="job-detail-warning"><ShieldAlert size={22} /><div><strong>先核实主体，不缴任何费用</strong><p>本原型不审核招聘主体，也不经手合同或报酬。不要缴纳押金、培训费或代付款；发现信息不符，请停止申请并离开。</p></div></div>
+            </section>
+          )}
+          {isErrand && (
+            <section className="detail-section job-detail-section">
+              <div className="detail-section-title"><span>ERRAND</span><h2>取送信息，先看清再帮忙</h2></div>
+              <ErrandFacts location={action.location} dropName={action.delivery?.dropName} reward={action.delivery?.reward} />
+              <div className="job-detail-warning"><ShieldAlert size={22} /><div><strong>小额互助，边界先说清</strong><p>贵重物品当面点清，不代付大额款项，报酬当面结清，证件与校园卡不外借。报酬只是文字说明，平台不经手资金；任何一方都可以随时取消。</p></div></div>
+            </section>
+          )}
+          <section className="detail-section schedule-section">
+            <div className="detail-section-title"><span>01</span><h2>时间，和碰头的地方</h2></div>
+            <div className="schedule-grid">
+              <div><CalendarDays size={22} /><span>什么时候</span><strong>{formatDate(action.date)}</strong><p>{action.time} 开始，请提前 5 分钟到</p></div>
+              <div><MapPin size={22} /><span>{isErrand ? '取货点' : '在哪里'}</span><strong>{action.location}</strong><p>{action.meetingPoint}</p></div>
+              {isErrand && action.delivery && <div><MapPin size={22} /><span>送达点</span><strong>{action.delivery.dropName || '送达点待确认'}</strong><p>{action.delivery.reward ? `报酬 ${action.delivery.reward}，当面结清` : '报酬当面结清'}</p></div>}
+            </div>
+            {isErrand && action.locationPoint && action.delivery?.drop ? (
+              <Suspense fallback={<div className="lazy-map-fallback" aria-hidden="true" />}>
+                <ErrandRouteMap pickupName={action.location} pickup={action.locationPoint} dropName={action.delivery.dropName || '送达点'} drop={action.delivery.drop} />
+              </Suspense>
+            ) : (
+              <>
+                {action.locationPoint && (
+                  <Suspense fallback={<div className="lazy-map-fallback" aria-hidden="true" />}>
+                    <ActionLocationMap name={action.location} point={action.locationPoint} />
+                  </Suspense>
+                )}
+                {isErrand && action.delivery?.drop && (
+                  <Suspense fallback={<div className="lazy-map-fallback" aria-hidden="true" />}>
+                    <ActionLocationMap name={action.delivery.dropName || '送达点'} point={action.delivery.drop} />
+                  </Suspense>
+                )}
+              </>
+            )}
+          </section>
+          <section className="detail-section">
+            <div className="detail-section-title"><span>02</span><h2>我们会这样同路</h2></div>
+            <div className="timeline">{action.steps.map((item, index) => <div key={index}><span>{index + 1}</span><p>{item}</p></div>)}</div>
+          </section>
+          <details className="detail-fold">
+            <summary><span>03 · 出发前清单{action.checklist.length ? `（${action.checklist.length} 项）` : ''}</span></summary>
+            <div className="detail-fold-body">
+              {action.checklist.length ? <div className="checklist">{action.checklist.map((item, index) => <button key={item} className={checked.includes(index) ? 'checked' : ''} onClick={() => setChecked((current) => current.includes(index) ? current.filter((entry) => entry !== index) : [...current, index])} aria-pressed={checked.includes(index)}>{checked.includes(index) ? <CheckCircle2 size={20} /> : <Circle size={20} />}<span>{item}</span></button>)}</div> : <p className="muted-copy">发起人没有添加额外物品，带上你自己和准时到达就好。</p>}
+            </div>
+          </details>
+          <details className="detail-fold">
+            <summary><span>安全边界 · 任何阶段都可以退出</span></summary>
+            <div className="detail-fold-body">
+              <section className="boundary-card"><ShieldCheck size={28} /><div><h3>{isJob ? '看清兼职边界，再决定是否到岗' : isErrand ? '跑腿虽小，边界先说清' : '安全感和分寸感，比热闹更重要'}</h3><p>{isJob ? '优先选择可核实的公开工作场所；不缴押金、不代付、不参与刷单；保留工作与结算约定。任何阶段发现异常，都可以停止并退出。' : isErrand ? '贵重物品当面点清，不代付大额款项，报酬当面结清，证件与校园卡不外借。任何一方在任何阶段都可以取消这次帮忙。' : '优先留在公共区域；不公开精确实时位置；不强制拍照、私聊或继续社交。任何阶段感到不适，都可以暂停或退出。'}</p></div></section>
+            </div>
+          </details>
+          {receipt && (
+            <section className="report-card" id="together-report">
+              <div className="report-card-head"><span>TOGETHER REPORT</span><h2>这次同路，留下了什么？</h2></div>
+              <p className="report-card-title">{receiptHeadline(receipt)}</p>
+              <div className="report-meta"><span>{receiptDate(receipt.createdAt)}</span><span>{action.location}</span><span>{receipt.attendees}/{action.total} 人到场</span></div>
+              {receipt.note && <blockquote className="report-quote">“{receipt.note}”</blockquote>}
+              <div className="receipt-facts">
+                <span>{ RECEIPT_OUTCOME_LABELS[receipt.outcome] }</span>
+                <span>清单 {receipt.checklist.length}/{action.checklist.length}</span>
+                <span>{receipt.role === 'host' ? '发起人回执' : '参与者回执'}</span>
+              </div>
+              <label className="report-input"><span>{receipt.note ? '修改一句战报' : '写一句战报'}</span><input value={reportDraft} onChange={(event) => setReportDraft(event.target.value)} maxLength={40} placeholder="例如：问清了材料，也顺便吃了顿饭" /><small>{reportDraft.length}/40</small></label>
+              <div className="report-actions"><button className="button button-dark report-save" onClick={() => onSaveReport(reportDraft)}><Check size={17} />保存到同行战报</button><button className="button button-ghost report-copy" onClick={onCopyReport}><Copy size={16} />复制战报</button></div>
+              <p className="receipt-source"><Info size={14} />完成回执是唯一事实源：修改它会同步更新战报与成长册。</p>
+            </section>
+          )}
+          <details className="detail-fold" onToggle={(event) => { if (event.currentTarget.open) onReadThread(); }}>
+            <summary><span>消息线程 · 和发起人商量细节</span></summary>
+            <div className="detail-fold-body"><ThreadPanel key={`${action.id}:${action.joinStatus}`} action={{ id: action.id, title: action.title }} onToast={onToast} /></div>
+          </details>
+        </div>
+        <aside className="join-panel">
+          <div className="join-panel-top"><span>{isJob ? '兼职席位' : isErrand ? '互助席位' : '同行席位'}</span><strong>{action.current}<small> / {action.total}</small></strong><div className="seat-dots">{Array.from({ length: action.total }).map((_, index) => <span key={index} className={index < action.current ? 'filled' : ''} />)}</div><p>{receipt ? `已在 ${receiptDate(receipt.createdAt)} 留下回执` : isHost ? '等待同路的人发现这张行动卡' : remaining > 0 ? `还有 ${remaining} 个位置，刚好可以一起` : '这次人数已满，可以看看其他行动'}</p></div>
+          {isHost && <PendingConfirms action={action} onConfirm={onConfirmParticipant} />}
+          <div className="host-card"><Avatar initials={action.host.initials} /><div><span>{isJob ? '发布人 · 未认证' : '发起人'}</span><strong>{action.host.name}</strong><p>{action.host.meta}</p></div></div>
+          <button className="button button-primary join-button" disabled={Boolean(receipt) || action.joinStatus !== 'none' || remaining === 0} onClick={onJoin}>{action.completed || action.joinStatus === 'requested' ? <Check size={18} /> : <HeartHandshake size={18} />}{joinText}</button>
+          {canSubmitReceipt && (
+            <div className="meet-block">
+              <div className="meet-block-head"><span className="meet-pulse" />{isHost ? '完成回执 · 发起人' : '碰一碰 · 见面确认'}</div>
+              <p>{isHost ? '活动结束后提交一次回执，人数、清单和一句话都会写进战报与成长册。' : '到达碰头地点后，和发起人核对 4 位暗号，再补一条回执，确认这次同路真的发生。'}</p>
+              <button className="button button-dark meet-button" onClick={() => setMeetOpen(true)}>{isHost ? '提交完成回执' : '碰一碰，确认到达'}<ArrowRight size={17} /></button>
+            </div>
+          )}
+          {receipt && <div className="meet-done"><CheckCircle2 size={19} /><div><strong>{statusLabel(action)}</strong><span>{receiptDate(receipt.createdAt)} · {receipt.attendees}/{action.total} 人到场 · 战报已生成</span></div></div>}
+          {ownReceiptSubmitted && !receipt && <p className="local-hint"><Info size={14} />你的回执已保存，等待另一方确认；单方回执不加信用分。</p>}
+          {action.joinStatus === 'requested' && !receipt && <button type="button" className="cancel-link" onClick={onCancelJoin}>临时有事，取消这次申请</button>}
+          {action.joinStatus === 'requested' && !receipt && <p className="local-hint"><Info size={14} />申请后可在上方的消息线程里和发起人商量；暗号只用于线下确认碰头。</p>}
+                    <details className="panel-fold">
+            <summary>申请前须知</summary>
+            <div className="panel-fold-body"><div className="join-reassurance">{isJob && <span><ShieldCheck size={14} />先核实主体，不缴押金或代付</span>}<span><Check size={14} />申请前无需公开联系方式</span><span><Check size={14} />临时有事，可以坦然取消</span></div></div>
+          </details>
+                    <details className="panel-fold">
+            <summary>更多操作 · 改期 / 取消 / 举报</summary>
+            <div className="panel-fold-body">
+              <FulfillmentActions action={action} onChange={(patch) => onPatch(patch as Partial<ActionItem>)} onToast={onToast} />
+              {isErrand && !action.cancelledAt && (isHost || action.joinStatus === 'requested') && (
+                <ErrandViolationPanel action={action} isHost={isHost} onMark={onMarkViolation} />
+              )}
+              <div className="detail-compliance-row"><button type="button" className="text-link" onClick={onReport}>举报这张行动卡</button><button type="button" className="text-link" onClick={async () => { const url = `${window.location.origin}/#action/${action.id}`; try { await navigator.clipboard.writeText(url); onToast('卡片链接已复制，可以直接发给同路的同学'); } catch { onToast('复制失败，请手动复制地址栏链接'); } }}>复制卡片链接</button><span>本机会留存举报记录；登录云端同步后会同时提交到服务端</span></div>
+            </div>
+          </details>
+        </aside>
+      </div>
+      <div className="detail-cta-bar">
+        <div className="detail-cta-meta"><strong>{action.title}</strong><span>{cta.meta}</span></div>
+        <button type="button" className={`button ${cta.dark ? 'button-dark' : 'button-primary'}`} disabled={cta.disabled} onClick={cta.run}>{cta.text}</button>
+      </div>
+      {meetOpen && <ReceiptModal action={action} role={isHost ? 'host' : 'guest'} checked={checked} onClose={() => setMeetOpen(false)} onSubmit={(input) => { setMeetOpen(false); onComplete(createReceipt(input, action.total)); }} />}
+    </section>
+  );
+}
+
+

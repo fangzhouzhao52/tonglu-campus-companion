@@ -38,6 +38,8 @@ export type CreditEvent = {
   /** 同一对搭档的另一次计分去重与频次限制使用。 */
   counterpartId?: string;
   receiptId?: string;
+  /** 扣分理由（由标记方填写）。自己的事件才看得到，申诉时需要据此说明情况。 */
+  reason?: string;
   /** 申诉成立后撤销扣分的时间；计分自动排除，留档不删除。 */
   reversedAt?: string;
   reversalReason?: string;

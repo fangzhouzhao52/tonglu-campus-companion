@@ -14,6 +14,7 @@ import {
   PAIR_COMPLETE_LIMIT,
   PAIR_WINDOW_MS,
   canGrantPositive,
+  parseStartAt,
   receiptCreditTypes,
   scoreCredit,
 } from '../credit-rules.js';
@@ -135,19 +136,44 @@ const AUDIT_VIOLATIONS = new Set(['report-verified', 'false-report']);
 /** 由对方标记的违规：同一张卡同一类型只记一次，避免反复标记刷分。 */
 const COUNTERPART_MARKED = new Set(['errand-delivery', 'errand-payment']);
 
+/** 跑腿违规只适用于这个分类；actions.js 的报酬上限分支也引用同一常量。 */
+export const ERRAND_CATEGORY = '跑腿互助';
+
 function userExists(userId) {
   return store.data().users.some((user) => user.id === userId);
 }
 
 /**
+ * 跑腿违规标记的服务端前置校验。
+ *
+ * 界面上这几个条件都成立才会渲染标记入口（ErrandViolationPanel），但界面校验挡不住
+ * 直接调接口——所以在服务端同样判一遍：卡存在、分类是跑腿互助、开始时间可解析且已经过去。
+ * 没到点就谈不上违约，时间解析不出来则无法判定，一律不扣分。
+ * 发起人取消在服务端就是删卡（见 recordHostCancel），因此「卡已取消」由上面的 404 覆盖。
+ */
+function assertErrandMarkable(action) {
+  if (!action) throw new ApiError(404, 'NOT_FOUND', '这张卡不存在，无法标记跑腿违规');
+  if (action.category !== ERRAND_CATEGORY) {
+    throw new ApiError(409, 'NOT_ERRAND', '只有「跑腿互助」的卡可以标记未按约送达或报酬纠纷');
+  }
+  const start = parseStartAt(action.date, action.time);
+  if (!start) throw new ApiError(400, 'INVALID_SCHEDULE', '这张卡的开始时间无法解析，不能判定是否违约');
+  if (start.getTime() > Date.now()) {
+    throw new ApiError(409, 'NOT_STARTED', '还没到约定的开始时间，谈不上违约');
+  }
+}
+
+/**
  * 解析一条违规扣分的归属对象。
- * - 本人违约（临时取消/爽约）记在本人名下；
- * - 跑腿违规由对方标记：未送达记在跑腿参与者名下，加价拖欠记在发起人名下；
+ * - 本人违约（临时取消/爽约）记在本人名下，卡可以不存在（本机卡也能自己认账）；
+ * - 跑腿违规由对方标记：未送达记在跑腿参与者名下，加价拖欠记在发起人名下，
+ *   两者都要先过 assertErrandMarkable，且双方都得是已确认成行的关系；
  * - 举报核实 / 恶意举报不在这里处理，见 recordAuditViolation。
  */
 function resolveViolationSubject(action, reporter, type, targetUserId) {
   if (type === 'errand-delivery') {
-    if (!action || action.ownerId !== reporter.id) {
+    assertErrandMarkable(action);
+    if (action.ownerId !== reporter.id) {
       throw new ApiError(403, 'NOT_HOST', '只有发起人可以标记跑腿未按约送达');
     }
     // 客户端不一定知道参与者的 userId：不传时取第一位参与者（服务端已校验调用者是发起人）。
@@ -155,12 +181,20 @@ function resolveViolationSubject(action, reporter, type, targetUserId) {
       ? action.participants?.find((item) => item.userId === targetUserId)
       : action.participants?.[0];
     if (!target) throw new ApiError(400, 'INVALID_TARGET', '这张卡还没有参与者，无法标记未按约送达');
+    // 受限档报名还没被发起人确认时双方并未真正成行，不能拿「未送达」扣对方分。
+    if (target.needsConfirm) {
+      throw new ApiError(403, 'NEEDS_HOST_CONFIRM', '这位报名者还等你确认，确认成行后才能标记未按约送达');
+    }
     return { userId: target.userId, role: 'guest' };
   }
   if (type === 'errand-payment') {
-    const isParticipant = action?.participants?.some((item) => item.userId === reporter.id);
-    if (!isParticipant) throw new ApiError(403, 'NOT_PARTICIPANT', '只有参与者可以标记报酬纠纷');
+    assertErrandMarkable(action);
+    const mine = action.participants?.find((item) => item.userId === reporter.id);
+    if (!mine) throw new ApiError(403, 'NOT_PARTICIPANT', '只有参与者可以标记报酬纠纷');
     if (!action.ownerId) throw new ApiError(400, 'INVALID_TARGET', '这张卡没有发起人');
+    if (mine.needsConfirm) {
+      throw new ApiError(403, 'NEEDS_HOST_CONFIRM', '你的报名还等发起人确认，确认成行后才能标记报酬纠纷');
+    }
     return { userId: action.ownerId, role: 'host' };
   }
   // late-cancel / no-show / host-cancel 记在本人名下
@@ -236,6 +270,9 @@ export function addCreditEvent(ctx) {
   });
   store.save();
 
+  // 只回传被标记者的当前分数与本次生成的事件。
+  // 早先这里连 record.events 一起返回，等于把对方完整信用流水（含第三方 counterpartId、
+  // 历次扣分理由与撤销记录）交给了标记人——超出「我需要知道这次标记的结果」的范围。
   const record = creditRecord(subject.userId);
-  return { status: 201, data: { score: record.score, event, events: record.events } };
+  return { status: 201, data: { score: record.score, event } };
 }

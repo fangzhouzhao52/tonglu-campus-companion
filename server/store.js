@@ -60,6 +60,8 @@ function emptyDb() {
     actions: [],
     threads: {},
     reports: [],
+    // 信用扣分申诉：用户自助提交，处理在审计侧（见 handlers/appeals.js）
+    appeals: [],
     credit: {},
     // Web Push 订阅（endpoint + keys + reminders），见 server/handlers/push.js
     pushSubscriptions: [],
@@ -74,6 +76,7 @@ function normalizeDb(raw) {
   db.users = keepObjects(raw.users);
   db.actions = keepObjects(raw.actions);
   db.reports = keepObjects(raw.reports);
+  db.appeals = keepObjects(raw.appeals);
   db.pushSubscriptions = keepObjects(raw.pushSubscriptions);
   if (isPlainObject(raw.tokens)) db.tokens = raw.tokens;
   if (isPlainObject(raw.phoneChallenges)) db.phoneChallenges = raw.phoneChallenges;
