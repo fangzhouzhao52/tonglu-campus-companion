@@ -20,7 +20,10 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          # 用 Node 22：jsdom 31 拉入的 undici 8 在 Node 20 下加载 decompress 拦截器时
+          # 会因 zstd 解压绑定缺失而崩溃（createZstdDecompress 为 undefined）；
+          # 本地开发与实测基线同样是 Node 22，CI 对齐同一运行时。
+          node-version: 22
           cache: npm
 
       # 用 npm ci 而不是 npm install：严格按 package-lock.json 装，保证可复现
